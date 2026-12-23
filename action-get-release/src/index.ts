@@ -52,18 +52,29 @@ export interface GitHubRepositoryName {
 }
 
 /**
+ * The host of a URL, of a git remote such as `git@github.com:owner/repo`, or on its own.
+ *
+ * Owner names contain neither dots nor colons, and digits after a colon are a port.
+ */
+const HOST = /^(?:[\w+.-]+:\/\/[^/]*|[^/:]*:(?!\d+\/)|[^/]*[.:][^/]*)/;
+
+/**
  * Reads `owner/repo` from a plain name, a URL or a git remote, ignoring any longer path.
  *
- * A name is read whole or not at all, because a shortened one can be another repository.
- * Owner names contain no dots, so a first segment with a dot is a host.
+ * Each name is read whole or not at all, because a shortened one can be another repository.
  */
 export function parseGithubRepo(repo: string): GitHubRepositoryName {
-  const match =
-    /^(?:\w+:\/\/[^/]+\/|[^/:]+\.[^/:]+[/:])?([\w-]+)\/([\w.-]+)(?:[/?#]|$)/.exec(
-      repo.trim(),
-    );
-  if (!match) throw new Error(`failed to parse github repository ${repo}`);
-  return { owner: match[1], repo: match[2].replace(/\.git$/, "") };
+  const [path] = repo
+    .trim()
+    .replace(/^\/+/, "")
+    .replace(HOST, "")
+    .split(/[?#]/);
+  const [owner = "", name = ""] = path.split("/").filter(Boolean);
+  const repository = name.replace(/\.git$/, "");
+  if (!/^[\w-]+$/.test(owner) || !/^(?!\.\.?$)[\w.-]+$/.test(repository)) {
+    throw new Error(`failed to parse github repository ${repo}`);
+  }
+  return { owner, repo: repository };
 }
 
 export class Asset {

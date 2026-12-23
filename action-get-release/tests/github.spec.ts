@@ -31,12 +31,22 @@ describe("github", () => {
     ["some-user/lib.js", "some-user", "lib.js"],
     ["some_user/some_repo", "some_user", "some_repo"],
     ["https://github.com/some-user/lib2/tree/main", "some-user", "lib2"],
-    ["https://github.com/some-user/lib2.git", "some-user", "lib2"],
-    ["git@github.com:some-user/lib2.git", "some-user", "lib2"],
-    ["ssh://git@github.com/some-user/lib2.git", "some-user", "lib2"],
-    ["https://github.example.com/some-user/lib2", "some-user", "lib2"],
+    ["https://github.com/some-user/lib2?tab=readme#usage", "some-user", "lib2"],
+    ["https://user:secret@github.com/some-user/lib2", "some-user", "lib2"],
+    ["//github.com/some-user/lib2", "some-user", "lib2"],
+    // Other hosts
     ["github.example.com/some-user/lib2", "some-user", "lib2"],
+    ["github.example.com:8443/some-user/lib2", "some-user", "lib2"],
     ["http://localhost:8080/some-user/lib2", "some-user", "lib2"],
+    // Git remotes
+    ["https://github.com/some-user/lib2.git", "some-user", "lib2"],
+    ["https://github.com/some-user/lib..git", "some-user", "lib."],
+    ["git+https://github.com/some-user/lib2.git", "some-user", "lib2"],
+    ["ssh://git@github.com:22/some-user/lib2.git", "some-user", "lib2"],
+    ["git@github.com:some-user/lib2.git", "some-user", "lib2"],
+    ["git@github.com:/some-user/lib2.git", "some-user", "lib2"],
+    ["git@some-alias:some-user/lib2.git", "some-user", "lib2"],
+    ["github:some-user/lib2", "some-user", "lib2"],
   ])("reads the whole name from %s", (input, owner, repo) => {
     expect(parseGithubRepo(input)).toEqual({ owner, repo });
   });
@@ -45,10 +55,15 @@ describe("github", () => {
     "",
     "/",
     "some-user/",
-    "https://github.com/some-user",
-    "a b/c",
+    "some-user/.",
+    "some-user/..",
+    "some-user/.git",
     "some-user/lib@v1",
     "some-user/läb",
+    "some-user/lib\nother-user/lib",
+    "some user/lib",
+    "https://github.com/some-user",
+    "https://github.com/some-user/./lib",
   ])("rejects %j", (input) => {
     expect(() => parseGithubRepo(input)).toThrow(
       "failed to parse github repository",
