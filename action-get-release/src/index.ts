@@ -248,9 +248,7 @@ export class Repo {
     if (!token || token === "") {
       token = process.env.GITHUB_TOKEN;
     }
-    // Octokit appends paths such as `/repos/…` to the URL as they are.
-    const baseUrl = githubApiBaseUrl?.replace(/\/+$/, "");
-    this.api = new Octokit({ auth: token, baseUrl });
+    this.api = new Octokit({ auth: token, baseUrl: githubApiBaseUrl });
   }
 
   async getReleaseByTag(tag: string): Promise<Release> {
