@@ -171,8 +171,8 @@ export class Release {
       );
     }
 
-    const downloaded = await tc.downloadTool(
-      asset.downloadUrl(),
+    const downloaded = await this.repo.fetchAsset(
+      asset,
       path.join(dest, asset.name()),
     );
 
@@ -255,6 +255,9 @@ export class Release {
 
 export class Repo {
   private api: Octokit;
+  // `#` rather than `private`, because `Release` logs its assets, and with them this object, as
+  // JSON.
+  #token?: string;
   public repo: GitHubRepositoryName;
 
   fullName(): string {
@@ -285,7 +288,22 @@ export class Repo {
     if (!token || token === "") {
       token = process.env.GITHUB_TOKEN;
     }
+    this.#token = token;
     this.api = new Octokit({ auth: token, baseUrl: githubApiBaseUrl });
+  }
+
+  /**
+   * Downloads an asset to the file `dest` through the API.
+   *
+   * Unlike the asset's public download URL, the API also serves private repositories.
+   */
+  async fetchAsset(asset: Asset, dest: string): Promise<string> {
+    return await tc.downloadTool(
+      asset.asset.url,
+      dest,
+      this.#token && `Bearer ${this.#token}`,
+      { accept: "application/octet-stream" },
+    );
   }
 
   async getReleaseByTag(tag: string): Promise<Release> {

@@ -1,3 +1,8 @@
+import * as fs from "node:fs/promises";
+import * as http from "node:http";
+import type { AddressInfo } from "node:net";
+import * as os from "node:os";
+import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseGithubRepo, Repo } from "action-get-release";
 
@@ -161,6 +166,75 @@ describe("github", () => {
 
       await failed;
       expect(fetch).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  describe("asset downloads", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it.each([
+      ["some-token", "Bearer some-token"],
+      ["", undefined],
+    ])("go through the API with the token %j", async (token, authorization) => {
+      vi.stubEnv("GITHUB_TOKEN", "");
+      const contents = '{ "a": 1 }\n';
+      const requests: [string | undefined, http.IncomingHttpHeaders][] = [];
+      const server = http.createServer((request, response) => {
+        const { port } = server.address() as AddressInfo;
+        requests.push([request.url, request.headers]);
+        switch (request.url) {
+          case "/repos/some-user/some-repo/releases/latest":
+            response.setHeader("content-type", "application/json").end(
+              JSON.stringify({
+                tag_name: "v1.0.0",
+                assets: [
+                  { name: "some.json", url: `http://127.0.0.1:${port}/asset` },
+                ],
+              }),
+            );
+            break;
+          case "/asset":
+            // GitHub redirects to a storage host.
+            response
+              .writeHead(302, { location: `http://localhost:${port}/storage` })
+              .end();
+            break;
+          default:
+            response.end(contents);
+        }
+      });
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+      const dest = await fs.mkdtemp(path.join(os.tmpdir(), "get-release-"));
+
+      try {
+        const { port } = server.address() as AddressInfo;
+        const release = await new Repo({
+          repo: "some-user/some-repo",
+          token,
+          githubApiBaseUrl: `http://127.0.0.1:${port}`,
+        }).getLatestRelease();
+        const file = await release.downloadAsset("some.json", {
+          dest,
+          cache: false,
+        });
+
+        expect(await fs.readFile(file, "utf8")).toBe(contents);
+        const [, asset, storage] = requests;
+        expect(asset[0]).toBe("/asset");
+        expect(asset[1].accept).toBe("application/octet-stream");
+        expect(asset[1].authorization).toBe(authorization);
+        // The storage host never sees the token.
+        expect(storage[0]).toBe("/storage");
+        expect(storage[1].authorization).toBeUndefined();
+
+        // An asset that is not found is logged with all the others.
+        expect(JSON.stringify(release.assets())).not.toContain("some-token");
+      } finally {
+        server.close();
+        await fs.rm(dest, { recursive: true });
+      }
     });
   });
 });

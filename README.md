@@ -16,7 +16,8 @@ Download (and cache) GitHub release assets — as a GitHub Action or a Node libr
 ```
 
 Matched assets are extracted and added to `PATH`. `assets` accepts a glob, a
-YAML list (to fetch several), or a template — see below.
+YAML list (to fetch several), or a template — see below. For another private
+repository, pass a `token` that can read it.
 
 #### Asset templates
 
