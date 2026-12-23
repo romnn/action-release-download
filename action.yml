@@ -17,7 +17,7 @@ inputs:
     description: "GitHub repository to download from"
     default: "${{ github.repository }}"
   version:
-    description: "Release version to install"
+    description: "Release tag to install, or `latest`. A blank value is an error"
     default: "latest"
   token:
     description: "GitHub API token"

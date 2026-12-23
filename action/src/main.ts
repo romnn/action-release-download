@@ -76,10 +76,18 @@ async function run(): Promise<void> {
   core.debug(`repo = ${repo.fullName()}`);
   core.debug(`version = ${config.version}`);
 
+  // A blank version is usually an expression that evaluated to nothing.
+  // Leaving the input out already means `latest`.
+  if (config.version === "") {
+    throw new Error(
+      "the version input is blank: set it to a release tag or `latest`, or leave it out for `latest`",
+    );
+  }
+
   let release: Release;
   try {
     release =
-      config.version === "" || config.version === "latest"
+      config.version === "latest"
         ? await repo.getLatestRelease()
         : await repo.getReleaseByTag(config.version);
   } catch (err: unknown) {
