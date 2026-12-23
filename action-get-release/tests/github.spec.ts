@@ -25,6 +25,36 @@ describe("github", () => {
     expect(() => parseGithubRepo("some-repo")).toThrow(Error);
   });
 
+  it.each([
+    ["some-user/lib2", "some-user", "lib2"],
+    ["user1/Lib", "user1", "Lib"],
+    ["some-user/lib.js", "some-user", "lib.js"],
+    ["some_user/some_repo", "some_user", "some_repo"],
+    ["https://github.com/some-user/lib2/tree/main", "some-user", "lib2"],
+    ["https://github.com/some-user/lib2.git", "some-user", "lib2"],
+    ["git@github.com:some-user/lib2.git", "some-user", "lib2"],
+    ["ssh://git@github.com/some-user/lib2.git", "some-user", "lib2"],
+    ["https://github.example.com/some-user/lib2", "some-user", "lib2"],
+    ["github.example.com/some-user/lib2", "some-user", "lib2"],
+    ["http://localhost:8080/some-user/lib2", "some-user", "lib2"],
+  ])("reads the whole name from %s", (input, owner, repo) => {
+    expect(parseGithubRepo(input)).toEqual({ owner, repo });
+  });
+
+  it.each([
+    "",
+    "/",
+    "some-user/",
+    "https://github.com/some-user",
+    "a b/c",
+    "some-user/lib@v1",
+    "some-user/läb",
+  ])("rejects %j", (input) => {
+    expect(() => parseGithubRepo(input)).toThrow(
+      "failed to parse github repository",
+    );
+  });
+
   it("extracts owner/repo from refs carrying a version tag", () => {
     const expected = { repo: "some-repo", owner: "some-user" };
     expect(parseGithubRepo("some-user/some-repo/releases/tag/v1.2.3")).toEqual(

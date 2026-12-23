@@ -51,12 +51,19 @@ export interface GitHubRepositoryName {
   owner: string;
 }
 
+/**
+ * Reads `owner/repo` from a plain name, a URL or a git remote, ignoring any longer path.
+ *
+ * A name is read whole or not at all, because a shortened one can be another repository.
+ * Owner names contain no dots, so a first segment with a dot is a host.
+ */
 export function parseGithubRepo(repo: string): GitHubRepositoryName {
-  const match = repo.match(/([a-z-_]+)(?<!(github\.com))\/([a-z-_]+)(?:\/.*)?/);
-
-  if (!match || match.length < 4)
-    throw new Error(`failed to parse github repository ${repo}`);
-  return { owner: match[1], repo: match[3] };
+  const match =
+    /^(?:\w+:\/\/[^/]+\/|[^/:]+\.[^/:]+[/:])?([\w-]+)\/([\w.-]+)(?:[/?#]|$)/.exec(
+      repo.trim(),
+    );
+  if (!match) throw new Error(`failed to parse github repository ${repo}`);
+  return { owner: match[1], repo: match[2].replace(/\.git$/, "") };
 }
 
 export class Asset {
