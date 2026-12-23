@@ -53,6 +53,20 @@ jobs:
               {{~/switch~}}
               *
 
+      # The assets exist in the latest release, so this fails only for its blank version.
+      - name: Test blank version
+        id: blank-version
+        continue-on-error: true
+        uses: ./
+        with:
+          version: ""
+          repo: romnn/cargo-feature-combinations
+          assets: cargo-*
+          expected-matching-asset-count: 0
+      - name: Check that the blank version failed
+        if: steps.blank-version.outcome != 'failure'
+        run: exit 1
+
       # - name: Test example
       #   run: |
       #     cd examples/
