@@ -24,7 +24,7 @@ inputs:
     default: "${{ github.token }}"
     required: false
   github-api-url:
-    description: "The URL of the GitHub API; only use this input with GitHub Enterprise"
+    description: "URL of the GitHub API that is asked for the release and receives the token. Only needed for GitHub Enterprise, such as https://github.example.com/api/v3"
     default: "https://api.github.com"
     required: false
 outputs:

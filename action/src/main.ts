@@ -71,7 +71,11 @@ async function run(): Promise<void> {
         core.getInput("expected-matching-asset-count"),
       ),
     } as const,
-    repo = new Repo({ repo: config.repo, token: config.token });
+    repo = new Repo({
+      repo: config.repo,
+      token: config.token,
+      githubApiBaseUrl: config.githubApiUrl,
+    });
 
   core.debug(`repo = ${repo.fullName()}`);
   core.debug(`version = ${config.version}`);
