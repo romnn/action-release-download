@@ -246,10 +246,7 @@ describe("github", () => {
       [undefined, undefined],
     ])("go through the API with the token %s", async (token, authorization) => {
       const release = await latestRelease(token);
-      const file = await release.downloadAsset("some.json", {
-        dest,
-        cache: false,
-      });
+      const file = await release.downloadAsset("some.json", { dest });
       expect(await fs.readFile(file, "utf8")).toBe(contents);
 
       const [, ...downloads] = requests;

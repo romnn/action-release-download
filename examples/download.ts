@@ -27,8 +27,6 @@ async function run(): Promise<void> {
   const bin = "publish-crates-action";
   const asset = `${bin}-${arch}-unknown-${platform}-gnu.tar.gz`;
   const downloaded = await release.downloadAsset(asset, {
-    cache: false,
-    cacheToolKey: bin,
     dest,
   });
   core.addPath(downloaded);

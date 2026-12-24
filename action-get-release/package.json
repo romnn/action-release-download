@@ -4,7 +4,7 @@
   "type": "module",
   "author": "romnn <contact@romnn.com>",
   "license": "MIT",
-  "description": "Download and cache github action release binaries",
+  "description": "Download GitHub release assets",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/romnn/action-release-download.git",

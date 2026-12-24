@@ -111,26 +111,12 @@ export class Asset {
     this.release = release;
   }
 
-  id(): string {
-    return `${this.release.repo.fullName()}/asset/${this.asset.id}@${
-      this.asset.updated_at
-    }`;
-  }
   downloadUrl(): string {
     return this.asset.browser_download_url;
   }
   name(): string {
     return this.asset.name;
   }
-}
-
-function ensureCacheToolKey(key?: string): string {
-  if (!key || key === "") {
-    throw new Error(
-      `cannot determine key for the cache. The GITHUB_ACTION_REPOSITORY env variable is not defined and cacheToolKey is not set.`,
-    );
-  }
-  return key;
 }
 
 export class Release {
@@ -200,27 +186,9 @@ export class Release {
 
   async downloadAsset(
     name: string,
-    {
-      dest,
-      cache,
-      cacheToolKey,
-      unarchive,
-    }: {
-      dest?: string;
-      cache?: boolean;
-      cacheToolKey?: string;
-      unarchive?: boolean;
-    } = {},
+    options: { dest?: string; unarchive?: boolean } = {},
   ): Promise<string> {
-    const useCache = cache ?? true;
-
-    if (!cacheToolKey || cacheToolKey === "") {
-      cacheToolKey = ACTION_REPO;
-    }
-
     core.info(`downloading asset ${name}`);
-
-    const releaseKey = this.id();
 
     const asset = this.assets().find((asset) => asset.name() === name);
     if (!asset) {
@@ -229,28 +197,7 @@ export class Release {
       core.error(`available assets: ${JSON.stringify(this.assets())}`);
       throw new Error(`release ${releaseName} has no asset ${name}`);
     }
-
-    const assetKey = asset.id();
-    let downloaded: string | undefined = undefined;
-    if (useCache) {
-      downloaded = tc.find(
-        ensureCacheToolKey(cacheToolKey),
-        releaseKey,
-        assetKey,
-      );
-    }
-    if (!downloaded) {
-      downloaded = await this.download(asset, { dest, unarchive });
-      if (useCache) {
-        downloaded = await tc.cacheDir(
-          downloaded,
-          ensureCacheToolKey(cacheToolKey),
-          releaseKey,
-          assetKey,
-        );
-      }
-    }
-    return downloaded;
+    return await this.download(asset, options);
   }
 }
 
