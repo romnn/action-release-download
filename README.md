@@ -25,6 +25,19 @@ the runner's `tar` can read of `.tar`, `.tar.gz`, `.tar.xz`, `.tar.bz2`,
 below. For a private repository other than the one that runs the workflow, pass a
 `token` that can read its contents.
 
+The step sets the outputs `tag_name`, `release_name` and `downloaded_files`, a
+JSON array with the directory of each unpacked archive and the path of any other
+asset:
+
+```yaml
+- id: download
+  uses: romnn/action-release-download@main
+  with:
+    repo: romnn/cargo-feature-combinations
+    assets: cargo-fc_*_linux_amd64.tar.gz
+- run: ls "${{ fromJSON(steps.download.outputs.downloaded_files)[0] }}"
+```
+
 #### Asset templates
 
 Each pattern is rendered as a [Handlebars](https://handlebarsjs.com) template,
