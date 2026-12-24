@@ -57,7 +57,7 @@ describe("main", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("puts the directories of plain and unpacked assets on PATH", async () => {
+  it("puts plain and unpacked assets on PATH and sets the outputs", async () => {
     // The archive holds the file `packed`.
     const assets = [
       { name: "plain", contents: "plain" },
@@ -72,6 +72,7 @@ describe("main", () => {
         response.end(
           JSON.stringify({
             tag_name: "v1.0.0",
+            name: "Some release",
             assets: assets.map(({ name }, id) => ({
               id,
               name,
@@ -86,6 +87,8 @@ describe("main", () => {
     const temp = await fs.mkdtemp(path.join(os.tmpdir(), "action-"));
     const added = path.join(temp, "path");
     await fs.writeFile(added, "");
+    const output = path.join(temp, "output");
+    await fs.writeFile(output, "");
 
     vi.stubEnv("INPUT_VERSION", "latest");
     vi.stubEnv("INPUT_REPO", "some-user/some-repo");
@@ -94,6 +97,7 @@ describe("main", () => {
     vi.stubEnv("INPUT_GITHUB-API-URL", `http://127.0.0.1:${port}`);
     vi.stubEnv("RUNNER_TEMP", temp);
     vi.stubEnv("GITHUB_PATH", added);
+    vi.stubEnv("GITHUB_OUTPUT", output);
     // The action also extends the PATH of its own process.
     vi.stubEnv("PATH", process.env.PATH);
     vi.spyOn(process.stdout, "write").mockReturnValue(true);
@@ -105,6 +109,17 @@ describe("main", () => {
       const [plain, archive] = (await fs.readFile(added, "utf8")).split(os.EOL);
       await fs.access(path.join(plain, "plain"), fs.constants.X_OK);
       await fs.access(path.join(archive, "packed"));
+
+      // A value of a single line is on the line after its name.
+      const lines = (await fs.readFile(output, "utf8")).split(os.EOL);
+      const value = (name: string) =>
+        lines[lines.findIndex((line) => line.startsWith(`${name}<<`)) + 1];
+      expect(value("tag_name")).toBe("v1.0.0");
+      expect(value("release_name")).toBe("Some release");
+      expect(JSON.parse(value("downloaded_files"))).toEqual([
+        path.join(plain, "plain"),
+        archive,
+      ]);
     } finally {
       server.close();
       await fs.rm(temp, { recursive: true });

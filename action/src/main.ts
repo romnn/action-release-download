@@ -153,6 +153,13 @@ ${bulletPointList(uniqueAssets)}
     if (!unpacked) await fs.chmod(file, 0o755);
     core.addPath(unpacked ?? path.dirname(file));
   }
+
+  core.setOutput("tag_name", release.tag());
+  core.setOutput("release_name", release.release.data.name);
+  core.setOutput(
+    "downloaded_files",
+    downloads.map(({ file, unpacked }) => unpacked ?? file),
+  );
 }
 
 async function main() {

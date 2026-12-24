@@ -33,7 +33,7 @@ outputs:
   release_name:
     description: "The release name / title"
   downloaded_files:
-    description: "The array of downloaded files, useful when using wildcard '*' to download multiple files"
+    description: "JSON array with the path of each matched asset: the directory an archive was unpacked to, or the downloaded file"
 runs:
   using: node24
   main: action/dist/index.js
