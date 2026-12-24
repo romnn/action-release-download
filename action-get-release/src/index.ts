@@ -2,7 +2,11 @@ import * as core from "@actions/core";
 import * as tc from "@actions/tool-cache";
 import { Octokit } from "@octokit/core";
 import { Endpoints } from "@octokit/types";
+import { createWriteStream } from "fs";
 import * as path from "path";
+import { Readable } from "stream";
+import { pipeline } from "stream/promises";
+import type { ReadableStream } from "stream/web";
 import { dirExists, stripExtension } from "./utils.js";
 
 type GitHubRelease =
@@ -15,8 +19,8 @@ const ACTION_REPO =
   process.env.GITHUB_ACTION_REPOSITORY_OVERRIDE ??
   process.env.GITHUB_ACTION_REPOSITORY;
 
-/** How many times a release lookup is attempted before its failure is final. */
-const RELEASE_LOOKUP_ATTEMPTS = 3;
+/** How many times a request is attempted before its failure is final. */
+const REQUEST_ATTEMPTS = 3;
 
 /**
  * Runs a GitHub API request, retrying a failure that a later attempt can survive.
@@ -32,7 +36,7 @@ async function withRetries<T>(request: () => Promise<T>): Promise<T> {
     try {
       return await request();
     } catch (err: unknown) {
-      if (attempt >= RELEASE_LOOKUP_ATTEMPTS || !transient(err)) throw err;
+      if (attempt >= REQUEST_ATTEMPTS || !transient(err)) throw err;
       await new Promise((resolve) =>
         setTimeout(resolve, 1000 * 2 ** (attempt - 1)),
       );
@@ -171,10 +175,8 @@ export class Release {
       );
     }
 
-    const downloaded = await this.repo.fetchAsset(
-      asset,
-      path.join(dest, asset.name()),
-    );
+    const downloaded = path.join(dest, asset.name());
+    await this.repo.fetchAsset(asset, downloaded);
 
     if (unarchive ?? true) {
       const ext = path.extname(asset.name());
@@ -255,9 +257,6 @@ export class Release {
 
 export class Repo {
   private api: Octokit;
-  // `#` rather than `private`, because `Release` logs its assets, and with them this object, as
-  // JSON.
-  #token?: string;
   public repo: GitHubRepositoryName;
 
   fullName(): string {
@@ -288,7 +287,6 @@ export class Repo {
     if (!token || token === "") {
       token = process.env.GITHUB_TOKEN;
     }
-    this.#token = token;
     this.api = new Octokit({ auth: token, baseUrl: githubApiBaseUrl });
   }
 
@@ -297,13 +295,21 @@ export class Repo {
    *
    * Unlike the asset's public download URL, the API also serves private repositories.
    */
-  async fetchAsset(asset: Asset, dest: string): Promise<string> {
-    return await tc.downloadTool(
-      asset.asset.url,
-      dest,
-      this.#token && `Bearer ${this.#token}`,
-      { accept: "application/octet-stream" },
-    );
+  async fetchAsset(asset: Asset, dest: string): Promise<void> {
+    await withRetries(async () => {
+      const response = await this.api.request(
+        "GET /repos/{owner}/{repo}/releases/assets/{asset_id}",
+        {
+          asset_id: asset.asset.id,
+          ...this.repo,
+          headers: { accept: "application/octet-stream" },
+          request: { parseSuccessResponseBody: false },
+        },
+      );
+      // The endpoint's type describes the asset as JSON, which this request does not ask for.
+      const body = response.data as unknown as ReadableStream;
+      await pipeline(Readable.fromWeb(body), createWriteStream(dest));
+    });
   }
 
   async getReleaseByTag(tag: string): Promise<Release> {
