@@ -177,10 +177,15 @@ describe("github", () => {
 
     // The server answers as GitHub does for a private repository: the public link of an asset
     // does not exist, and the API redirects to another host that stores the asset.
+    // That host fails once, so that every download is retried.
     beforeEach(async () => {
       // Without a token, `Repo` would use the one of the environment that runs the tests.
       vi.stubEnv("GITHUB_TOKEN", "");
+      // tool-cache waits 10 to 20 seconds before it retries.
+      vi.stubGlobal("TEST_DOWNLOAD_TOOL_RETRY_MIN_SECONDS", 0);
+      vi.stubGlobal("TEST_DOWNLOAD_TOOL_RETRY_MAX_SECONDS", 0);
       requests = [];
+      let storageFails = true;
       server = http.createServer((request, response) => {
         const { port } = server.address() as AddressInfo;
         requests.push(request);
@@ -206,7 +211,8 @@ describe("github", () => {
               .end();
             break;
           case "/storage":
-            response.end(contents);
+            response.writeHead(storageFails ? 503 : 200).end(contents);
+            storageFails = false;
             break;
           default:
             response.writeHead(404).end();
@@ -219,6 +225,7 @@ describe("github", () => {
     afterEach(async () => {
       vi.restoreAllMocks();
       vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
       await fs.rm(dest, { recursive: true });
@@ -245,17 +252,21 @@ describe("github", () => {
       });
       expect(await fs.readFile(file, "utf8")).toBe(contents);
 
-      // The download asks the configured API with the token.
-      const [, asset, stored] = requests;
-      expect(asset.url).toBe(
-        "/api/v3/repos/some-user/some-repo/releases/assets/7",
-      );
-      expect(asset.headers.accept).toBe("application/octet-stream");
-      expect(asset.headers.authorization).toBe(authorization);
-
-      // The host that stores the asset gets no token.
-      expect(stored.url).toBe("/storage");
-      expect(stored.headers.authorization).toBeUndefined();
+      const [, ...downloads] = requests;
+      const api = "/api/v3/repos/some-user/some-repo/releases/assets/7";
+      expect(downloads.map(({ url }) => url)).toEqual([
+        api,
+        "/storage",
+        api,
+        "/storage",
+      ]);
+      for (const { url, headers } of downloads) {
+        expect(headers.accept).toBe("application/octet-stream");
+        // The host that stores the asset gets no token.
+        expect(headers.authorization).toBe(
+          url === api ? authorization : undefined,
+        );
+      }
     });
 
     it("keep the token out of the log of available assets", async () => {

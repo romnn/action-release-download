@@ -293,15 +293,14 @@ export class Repo {
    * Downloads the asset with the given id to the file `dest`, which must not exist yet, and
    * returns `dest`.
    *
-   * The request goes to the API, because the public link of an asset answers 404 for a private
-   * repository.
+   * The request goes to the API, because the public link to an asset of a private repository
+   * answers an anonymous request with 404.
    */
   async downloadAsset(id: number, dest: string): Promise<string> {
     const { url } = this.api.request.endpoint(
       "GET /repos/{owner}/{repo}/releases/assets/{asset_id}",
       { ...this.repo, asset_id: id },
     );
-    // Octokit has no token to return when it was given none.
     const { token } = (await this.api.auth()) as { token?: string };
     // GitHub accepts `Bearer` for every kind of token.
     // tool-cache drops it before it follows a redirect to another host, such as the one that
