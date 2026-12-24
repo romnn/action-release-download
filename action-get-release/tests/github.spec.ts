@@ -172,31 +172,44 @@ describe("github", () => {
   describe("asset downloads", () => {
     const contents = '{ "a": 1 }\n';
     let server: http.Server;
-    let requests: { url?: string; headers: http.IncomingHttpHeaders }[];
-    let storage: http.RequestListener;
+    let requests: http.IncomingMessage[];
     let dest: string;
 
-    // GitHub answers an asset request with a redirect to a storage host.
+    // The server answers as GitHub does for a private repository: the public link of an asset
+    // does not exist, and the API redirects to another host that stores the asset.
     beforeEach(async () => {
+      // Without a token, `Repo` would use the one of the environment that runs the tests.
       vi.stubEnv("GITHUB_TOKEN", "");
       requests = [];
-      storage = (_, response) => response.end(contents);
       server = http.createServer((request, response) => {
         const { port } = server.address() as AddressInfo;
-        requests.push({ url: request.url, headers: request.headers });
-        if (request.url?.endsWith("/latest")) {
-          response.setHeader("content-type", "application/json");
-          response.end(
-            JSON.stringify({
-              tag_name: "v1.0.0",
-              assets: [{ id: 7, name: "some.json" }],
-            }),
-          );
-        } else if (request.url?.endsWith("/assets/7")) {
-          const location = `http://localhost:${port}/storage`;
-          response.writeHead(302, { location }).end();
-        } else {
-          storage(request, response);
+        requests.push(request);
+        switch (request.url) {
+          case "/api/v3/repos/some-user/some-repo/releases/latest":
+            response.setHeader("content-type", "application/json");
+            response.end(
+              JSON.stringify({
+                tag_name: "v1.0.0",
+                assets: [
+                  {
+                    id: 7,
+                    name: "some.json",
+                    browser_download_url: `http://127.0.0.1:${port}/some-user/some-repo/releases/download/v1.0.0/some.json`,
+                  },
+                ],
+              }),
+            );
+            break;
+          case "/api/v3/repos/some-user/some-repo/releases/assets/7":
+            response
+              .writeHead(302, { location: `http://localhost:${port}/storage` })
+              .end();
+            break;
+          case "/storage":
+            response.end(contents);
+            break;
+          default:
+            response.writeHead(404).end();
         }
       });
       await new Promise<void>((resolve) => server.listen(0, resolve));
@@ -204,50 +217,58 @@ describe("github", () => {
     });
 
     afterEach(async () => {
+      vi.restoreAllMocks();
       vi.unstubAllEnvs();
       server.closeAllConnections();
-      server.close();
+      await new Promise((resolve) => server.close(resolve));
       await fs.rm(dest, { recursive: true });
     });
 
-    const download = async (token?: string) => {
+    const latestRelease = (token?: string) => {
       const { port } = server.address() as AddressInfo;
-      const release = await new Repo({
+      return new Repo({
         repo: "some-user/some-repo",
         token,
-        githubApiBaseUrl: `http://127.0.0.1:${port}`,
+        githubApiBaseUrl: `http://127.0.0.1:${port}/api/v3`,
       }).getLatestRelease();
+    };
+
+    it.each([
+      ["some-token", "Bearer some-token"],
+      ["token some-token", "Bearer some-token"],
+      [undefined, undefined],
+    ])("go through the API with the token %s", async (token, authorization) => {
+      const release = await latestRelease(token);
       const file = await release.downloadAsset("some.json", {
         dest,
         cache: false,
       });
-      return await fs.readFile(file, "utf8");
-    };
+      expect(await fs.readFile(file, "utf8")).toBe(contents);
 
-    it.each([
-      ["some-token", "token some-token"],
-      [undefined, undefined],
-    ])("go through the API with the token %s", async (token, authorization) => {
-      expect(await download(token)).toBe(contents);
-
+      // The download asks the configured API with the token.
       const [, asset, stored] = requests;
-      expect(asset.url).toBe("/repos/some-user/some-repo/releases/assets/7");
+      expect(asset.url).toBe(
+        "/api/v3/repos/some-user/some-repo/releases/assets/7",
+      );
       expect(asset.headers.accept).toBe("application/octet-stream");
       expect(asset.headers.authorization).toBe(authorization);
-      // The storage host never sees the token.
+
+      // The host that stores the asset gets no token.
       expect(stored.url).toBe("/storage");
       expect(stored.headers.authorization).toBeUndefined();
     });
 
-    it("start again when they break off", async () => {
-      storage = (_, response) => {
-        storage = (_, response) => response.end(contents);
-        response.writeHead(200, { "content-length": contents.length });
-        response.write(contents.slice(0, 4), () => response.destroy());
-      };
+    it("keep the token out of the log of available assets", async () => {
+      const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+      const release = await latestRelease("some-token");
 
-      expect(await download()).toBe(contents);
-      expect(requests.filter(({ url }) => url === "/storage")).toHaveLength(2);
+      await expect(release.downloadAsset("other.json")).rejects.toThrow(
+        "has no asset other.json",
+      );
+
+      const logged = stdout.mock.calls.join();
+      expect(logged).toContain("some.json");
+      expect(logged).not.toContain("some-token");
     });
   });
 });
