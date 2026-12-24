@@ -2,8 +2,8 @@ import * as core from "@actions/core";
 import * as tc from "@actions/tool-cache";
 import { Octokit } from "@octokit/core";
 import { Endpoints } from "@octokit/types";
+import * as fs from "fs/promises";
 import * as path from "path";
-import { dirExists, stripExtension } from "./utils.js";
 
 type GitHubRelease =
   Endpoints["GET /repos/{owner}/{repo}/releases/latest"]["response"];
@@ -119,6 +119,13 @@ export class Asset {
   }
 }
 
+export interface Download {
+  /** The asset as it was released. */
+  file: string;
+  /** The directory with the contents of the asset, if it is an archive that was unpacked. */
+  unpacked?: string;
+}
+
 export class Release {
   public release: GitHubRelease;
   public repo: Repo;
@@ -143,51 +150,62 @@ export class Release {
     });
   }
 
+  /**
+   * Downloads an asset below the directory `dest`, by default `RUNNER_TEMP`, and unpacks it if it
+   * is an archive.
+   *
+   * Each download gets a new directory of its own, because assets of different releases often have
+   * the same name.
+   */
   async download(
     asset: Asset,
-    { dest, unarchive }: { dest?: string; unarchive?: boolean } = {},
-  ): Promise<string> {
-    if (!dest || !(await dirExists(dest))) {
-      dest = process.env.RUNNER_TEMP;
-    }
-
-    if (!dest || !(await dirExists(dest))) {
+    {
+      dest = process.env.RUNNER_TEMP,
+      unarchive = true,
+    }: { dest?: string; unarchive?: boolean } = {},
+  ): Promise<Download> {
+    if (!dest) {
       throw new Error(
         "failed to determine destination path for download: not specified and the RUNNER_TEMP env variable is not defined.",
       );
     }
+    const directory = await fs.mkdtemp(path.join(dest, "release-asset-"));
 
     // The asset's own repository serves it, whichever release it was passed to.
-    const downloaded = await asset.release.repo.downloadAsset(
+    const file = await asset.release.repo.downloadAsset(
       asset.asset.id,
-      path.join(dest, asset.name()),
+      path.join(directory, asset.name()),
     );
+    if (!unarchive) return { file };
 
-    if (unarchive ?? true) {
-      const ext = path.extname(asset.name());
-      core.debug(`unarchiving ${downloaded} based on file extension ${ext}`);
-
-      const unarchiveDest = stripExtension(path.join(dest, asset.name()));
-      switch (ext) {
-        case ".pkg":
-          return await tc.extractXar(downloaded, unarchiveDest);
-        case ".zip":
-          return await tc.extractZip(downloaded, unarchiveDest);
-        case ".tar":
-        case ".gz":
-          return await tc.extractTar(downloaded, unarchiveDest);
-        case ".7z":
-          return await tc.extract7z(downloaded, unarchiveDest);
-        default:
-      }
+    const unpacked = path.join(directory, "unpacked");
+    switch (path.extname(file)) {
+      case ".pkg":
+        return { file, unpacked: await tc.extractXar(file, unpacked) };
+      case ".zip":
+        return { file, unpacked: await tc.extractZip(file, unpacked) };
+      case ".7z":
+        return { file, unpacked: await tc.extract7z(file, unpacked) };
+      case ".tar":
+      case ".gz":
+      case ".tgz":
+      case ".xz":
+      case ".txz":
+      case ".bz2":
+      case ".tbz2":
+      case ".zst":
+      case ".tzst":
+        // Without a flag for the compression, tar detects it.
+        return { file, unpacked: await tc.extractTar(file, unpacked, "x") };
+      default:
+        return { file };
     }
-    return downloaded;
   }
 
   async downloadAsset(
     name: string,
     options: { dest?: string; unarchive?: boolean } = {},
-  ): Promise<string> {
+  ): Promise<Download> {
     core.info(`downloading asset ${name}`);
 
     const asset = this.assets().find((asset) => asset.name() === name);

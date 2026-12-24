@@ -19,7 +19,6 @@
   },
   "exports": {
     ".": "./src/index.ts",
-    "./utils": "./src/utils.ts",
     "./platform": "./src/platform.ts"
   },
   "main": "./src/index.js",

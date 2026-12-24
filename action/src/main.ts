@@ -1,22 +1,21 @@
 import * as core from "@actions/core";
-import type { Asset, Release } from "action-get-release";
+import * as fs from "fs/promises";
+import * as path from "path";
+import type { Asset, Download, Release } from "action-get-release";
 import { Repo } from "action-get-release";
 import { getArchitecture, getPlatform } from "action-get-release/platform";
 import type { TemplateContext } from "./assets.js";
 import { matchAssets, parseAssets, templateAsset } from "./assets.js";
 import { errorMessage } from "./utils.js";
 
-async function download(release: Release, asset: string) {
-  let downloaded: string;
+async function download(release: Release, asset: string): Promise<Download> {
   try {
-    downloaded = await release.downloadAsset(asset);
+    return await release.downloadAsset(asset);
   } catch (err: unknown) {
     throw new Error(`failed to download asset ${asset}: ${errorMessage(err)}`, {
       cause: err,
     });
   }
-
-  core.addPath(downloaded);
 }
 
 function bulletPointList(assets: Asset[]): string {
@@ -146,9 +145,14 @@ ${bulletPointList(uniqueAssets)}
     );
   }
 
-  await Promise.all(
+  const downloads = await Promise.all(
     uniqueAssets.map(async (asset) => download(release, asset.name())),
   );
+  for (const { file, unpacked } of downloads) {
+    // A release does not keep file permissions, so a plain binary arrives without them.
+    if (!unpacked) await fs.chmod(file, 0o755);
+    core.addPath(unpacked ?? path.dirname(file));
+  }
 }
 
 async function main() {

@@ -170,7 +170,7 @@ describe("github", () => {
   });
 
   describe("asset downloads", () => {
-    const contents = '{ "a": 1 }\n';
+    let asset: { name: string; contents: string | Buffer };
     let server: http.Server;
     let requests: http.IncomingMessage[];
     let dest: string;
@@ -184,6 +184,7 @@ describe("github", () => {
       // tool-cache waits 10 to 20 seconds before it retries.
       vi.stubGlobal("TEST_DOWNLOAD_TOOL_RETRY_MIN_SECONDS", 0);
       vi.stubGlobal("TEST_DOWNLOAD_TOOL_RETRY_MAX_SECONDS", 0);
+      asset = { name: "some.json", contents: '{ "a": 1 }\n' };
       requests = [];
       let storageFails = true;
       server = http.createServer((request, response) => {
@@ -198,7 +199,7 @@ describe("github", () => {
                 assets: [
                   {
                     id: 7,
-                    name: "some.json",
+                    name: asset.name,
                     browser_download_url: `http://127.0.0.1:${port}/some-user/some-repo/releases/download/v1.0.0/some.json`,
                   },
                 ],
@@ -211,7 +212,7 @@ describe("github", () => {
               .end();
             break;
           case "/storage":
-            response.writeHead(storageFails ? 503 : 200).end(contents);
+            response.writeHead(storageFails ? 503 : 200).end(asset.contents);
             storageFails = false;
             break;
           default:
@@ -246,8 +247,8 @@ describe("github", () => {
       [undefined, undefined],
     ])("go through the API with the token %s", async (token, authorization) => {
       const release = await latestRelease(token);
-      const file = await release.downloadAsset("some.json", { dest });
-      expect(await fs.readFile(file, "utf8")).toBe(contents);
+      const { file } = await release.downloadAsset("some.json", { dest });
+      expect(await fs.readFile(file, "utf8")).toBe(asset.contents);
 
       const [, ...downloads] = requests;
       expect(downloads.map(({ url }) => url)).toEqual([
@@ -256,8 +257,8 @@ describe("github", () => {
         "/api/v3/repos/some-user/some-repo/releases/assets/7",
         "/storage",
       ]);
-      const [asset, stored, assetAgain, storedAgain] = downloads;
-      for (const { headers } of [asset, assetAgain]) {
+      const [api, stored, apiAgain, storedAgain] = downloads;
+      for (const { headers } of [api, apiAgain]) {
         expect(headers.accept).toBe("application/octet-stream");
         expect(headers.authorization).toBe(authorization);
       }
@@ -265,6 +266,45 @@ describe("github", () => {
       for (const { headers } of [stored, storedAgain]) {
         expect(headers.authorization).toBeUndefined();
       }
+    });
+
+    it("do not collide when they have the same name", async () => {
+      const release = await latestRelease();
+      const first = await release.downloadAsset("some.json", { dest });
+      const second = await release.downloadAsset("some.json", { dest });
+
+      for (const { file } of [first, second]) {
+        expect(path.basename(file)).toBe("some.json");
+        expect(await fs.readFile(file, "utf8")).toBe(asset.contents);
+      }
+      expect(first.file).not.toBe(second.file);
+    });
+
+    // Both archives hold the file `tool` with the line "tool".
+    it.each([
+      [
+        "tool.tgz",
+        "H4sIAAAAAAACA+3RMQqDQBAF0Kk9hUdYY3Y9T/qAYDb3zySlvQHxPT58mGaK39f1GQcrqbX7r9O+U42pTrc6Z9r33pYyx1jiD96v/tjyZVxTz/2HAAAAAAAAAAAA4Gw+EcqReAAoAAA=",
+      ],
+      [
+        "tool.tar.xz",
+        "/Td6WFoAAATm1rRGBMBogFAhARwAAAAAAAAAAFzoR33gJ/8AYF0AOhvs2ADc/RSJviX3ciVvzKM2V1R4QS/ud7RRkbSCiJUsM3ESRdPFzkQDa++UENG5x6t2Kzj0gxHOCxtWz8lopQ9opy7I84UUJI5M/1EROUxik2NM1qz709kD865XEasAAGwXc2biKHo/AAGEAYBQAAAoM/H6scRn+wIAAAAABFla",
+      ],
+    ])("are unpacked if they are archives like %s", async (name, base64) => {
+      asset = { name, contents: Buffer.from(base64, "base64") };
+      const release = await latestRelease();
+
+      const { file, unpacked } = await release.downloadAsset(name, { dest });
+      expect(await fs.readFile(file)).toEqual(asset.contents);
+      expect(await fs.readFile(path.join(unpacked!, "tool"), "utf8")).toBe(
+        "tool\n",
+      );
+
+      const packed = await release.downloadAsset(name, {
+        dest,
+        unarchive: false,
+      });
+      expect(packed.unpacked).toBeUndefined();
     });
 
     it("keep the token out of the log of available assets", async () => {
