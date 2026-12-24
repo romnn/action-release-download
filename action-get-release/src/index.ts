@@ -171,8 +171,9 @@ export class Release {
       );
     }
 
-    const downloaded = await tc.downloadTool(
-      asset.downloadUrl(),
+    // The asset's own repository serves it, whichever release it was passed to.
+    const downloaded = await asset.release.repo.downloadAsset(
+      asset.asset.id,
       path.join(dest, asset.name()),
     );
 
@@ -286,6 +287,27 @@ export class Repo {
       token = process.env.GITHUB_TOKEN;
     }
     this.api = new Octokit({ auth: token, baseUrl: githubApiBaseUrl });
+  }
+
+  /**
+   * Downloads the asset with the given id to the file `dest`, which must not exist yet, and
+   * returns `dest`.
+   *
+   * The request goes to the API, because the public link to an asset of a private repository
+   * answers an anonymous request with 404.
+   */
+  async downloadAsset(id: number, dest: string): Promise<string> {
+    const { url } = this.api.request.endpoint(
+      "GET /repos/{owner}/{repo}/releases/assets/{asset_id}",
+      { ...this.repo, asset_id: id },
+    );
+    const { token } = (await this.api.auth()) as { token?: string };
+    // GitHub accepts `Bearer` for every kind of token.
+    // tool-cache drops it before it follows a redirect to another host, such as the one that
+    // stores the asset.
+    return await tc.downloadTool(url, dest, token && `Bearer ${token}`, {
+      accept: "application/octet-stream",
+    });
   }
 
   async getReleaseByTag(tag: string): Promise<Release> {
