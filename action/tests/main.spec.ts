@@ -1,4 +1,12 @@
+import * as fs from "node:fs/promises";
+import * as http from "node:http";
+import type { AddressInfo } from "node:net";
+import * as os from "node:os";
+import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+const ARCHIVE =
+  "H4sIAAAAAAACA+3RMQrCQBAF0Kk9hUfIqrt7nqBWNiHR+ztJmV5BfI8PH6aZ4k/j9XG/xUcNqbXL1mnfqUep5VTPmbbee6k9jkN8wWt5jnO+jP80bfsfAgAAAAAAAAAAgN/yBkY/MbwAKAAA";
 
 describe("main", () => {
   afterEach(() => {
@@ -47,5 +55,59 @@ describe("main", () => {
     );
     expect(process.exitCode).toBe(1);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("puts the directories of plain and unpacked assets on PATH", async () => {
+    // The archive holds the file `packed`.
+    const assets = [
+      { name: "plain", contents: "plain" },
+      { name: "archive.tgz", contents: Buffer.from(ARCHIVE, "base64") },
+    ];
+    const server = http.createServer((request, response) => {
+      const id = /\/assets\/(\d)$/.exec(request.url ?? "")?.[1];
+      if (id) {
+        response.end(assets[Number(id)].contents);
+      } else {
+        response.setHeader("content-type", "application/json");
+        response.end(
+          JSON.stringify({
+            tag_name: "v1.0.0",
+            assets: assets.map(({ name }, id) => ({
+              id,
+              name,
+              browser_download_url: name,
+            })),
+          }),
+        );
+      }
+    });
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    const { port } = server.address() as AddressInfo;
+    const temp = await fs.mkdtemp(path.join(os.tmpdir(), "action-"));
+    const added = path.join(temp, "path");
+    await fs.writeFile(added, "");
+
+    vi.stubEnv("INPUT_VERSION", "latest");
+    vi.stubEnv("INPUT_REPO", "some-user/some-repo");
+    vi.stubEnv("INPUT_ASSETS", "- plain\n- archive.tgz");
+    vi.stubEnv("INPUT_EXPECTED-MATCHING-ASSET-COUNT", "2");
+    vi.stubEnv("INPUT_GITHUB-API-URL", `http://127.0.0.1:${port}`);
+    vi.stubEnv("RUNNER_TEMP", temp);
+    vi.stubEnv("GITHUB_PATH", added);
+    // The action also extends the PATH of its own process.
+    vi.stubEnv("PATH", process.env.PATH);
+    vi.spyOn(process.stdout, "write").mockReturnValue(true);
+
+    try {
+      // The module runs the action when it is imported.
+      await import("../src/main.js");
+
+      const [plain, archive] = (await fs.readFile(added, "utf8")).split(os.EOL);
+      await fs.access(path.join(plain, "plain"), fs.constants.X_OK);
+      await fs.access(path.join(archive, "packed"));
+    } finally {
+      server.close();
+      await fs.rm(temp, { recursive: true });
+    }
   });
 });

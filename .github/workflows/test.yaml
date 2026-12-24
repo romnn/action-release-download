@@ -58,6 +58,10 @@ jobs:
               {{~/switch~}}
               *
 
+      - name: Find the downloaded tools on PATH
+        shell: bash
+        run: command -v cargo-fc && command -v cargo-feature-combinations
+
       # - name: Test example
       #   run: |
       #     cd examples/

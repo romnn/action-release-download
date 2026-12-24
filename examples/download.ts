@@ -26,11 +26,10 @@ async function run(): Promise<void> {
   // publish-crates-action-x86_64-unknown-linux-gnu.tar.gz
   const bin = "publish-crates-action";
   const asset = `${bin}-${arch}-unknown-${platform}-gnu.tar.gz`;
-  const downloaded = await release.downloadAsset(asset, {
-    dest,
-  });
-  core.addPath(downloaded);
-  const executable = path.join(downloaded, bin);
+  const { file, unpacked } = await release.downloadAsset(asset, { dest });
+  const directory = unpacked ?? path.dirname(file);
+  core.addPath(directory);
+  const executable = path.join(directory, bin);
   await exec.exec(executable);
 }
 
