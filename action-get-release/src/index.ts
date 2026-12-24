@@ -169,7 +169,8 @@ export class Release {
         "failed to determine destination path for download: not specified and the RUNNER_TEMP env variable is not defined.",
       );
     }
-    const directory = await fs.mkdtemp(path.join(dest, "release-asset-"));
+    // tool-cache unpacks a zip file from another working directory, so the path has to be absolute.
+    const directory = await fs.mkdtemp(path.resolve(dest, "release-asset-"));
 
     // The asset's own repository serves it, whichever release it was passed to.
     const file = await asset.release.repo.downloadAsset(
@@ -179,27 +180,18 @@ export class Release {
     if (!unarchive) return { file };
 
     const unpacked = path.join(directory, "unpacked");
-    switch (path.extname(file)) {
-      case ".pkg":
-        return { file, unpacked: await tc.extractXar(file, unpacked) };
-      case ".zip":
-        return { file, unpacked: await tc.extractZip(file, unpacked) };
-      case ".7z":
-        return { file, unpacked: await tc.extract7z(file, unpacked) };
-      case ".tar":
-      case ".gz":
-      case ".tgz":
-      case ".xz":
-      case ".txz":
-      case ".bz2":
-      case ".tbz2":
-      case ".zst":
-      case ".tzst":
-        // Without a flag for the compression, tar detects it.
-        return { file, unpacked: await tc.extractTar(file, unpacked, "x") };
-      default:
-        return { file };
+    if (file.endsWith(".zip")) {
+      return { file, unpacked: await tc.extractZip(file, unpacked) };
     }
+    if (file.endsWith(".pkg")) {
+      return { file, unpacked: await tc.extractXar(file, unpacked) };
+    }
+    // The flag `x` alone lets tar detect the format, and the tar of macOS and Windows also reads
+    // `.7z`.
+    if (/\.(tar|tar\.(bz2|xz|zst)|tbz2|txz|tzst|gz|tgz|7z)$/.test(file)) {
+      return { file, unpacked: await tc.extractTar(file, unpacked, "x") };
+    }
+    return { file };
   }
 
   async downloadAsset(

@@ -17,8 +17,9 @@ Download GitHub release assets — as a GitHub Action or a Node library.
 ```
 
 Archives are unpacked and any other asset is made executable, each in a new
-directory that is added to `PATH`. Unpacked are `.zip`, tar archives with every
-compression the runner's `tar` knows, `.7z` on Windows, and `.pkg` on macOS.
+directory that is added to `PATH`. Archives are `.zip`, `.pkg` on macOS, and what
+the runner's `tar` can read of `.tar`, `.tar.gz`, `.tar.xz`, `.tar.bz2`,
+`.tar.zst` and their short forms such as `.tgz`.
 
 `assets` accepts a glob, a YAML list (to fetch several), or a template — see
 below. For a private repository other than the one that runs the workflow, pass a

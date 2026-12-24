@@ -270,10 +270,14 @@ describe("github", () => {
 
     it("do not collide when they have the same name", async () => {
       const release = await latestRelease();
+      const relative = path.relative("", dest);
       const first = await release.downloadAsset("some.json", { dest });
-      const second = await release.downloadAsset("some.json", { dest });
+      const second = await release.downloadAsset("some.json", {
+        dest: relative,
+      });
 
       for (const { file } of [first, second]) {
+        expect(path.isAbsolute(file)).toBe(true);
         expect(path.basename(file)).toBe("some.json");
         expect(await fs.readFile(file, "utf8")).toBe(asset.contents);
       }
@@ -305,6 +309,14 @@ describe("github", () => {
         unarchive: false,
       });
       expect(packed.unpacked).toBeUndefined();
+    });
+
+    it("are not unpacked if they are only compressed", async () => {
+      asset.name = "some.json.xz";
+      const release = await latestRelease();
+
+      const download = await release.downloadAsset("some.json.xz", { dest });
+      expect(download.unpacked).toBeUndefined();
     });
 
     it("keep the token out of the log of available assets", async () => {
