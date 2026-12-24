@@ -60,11 +60,11 @@ export interface GitHubRepositoryName {
  */
 const ADDRESS = [
   // A URL such as `https://host/`, also with a user, a password and a numeric port.
-  String.raw`[\w+.-]+://(?:[^\s/@]+@)?[\w.-]+(?::\d+)?/`,
+  String.raw`[\w+.-]+://(?:[^\s/?#@]+@)?[\w.-]+(?::\d+)?/`,
   // A host without a scheme such as `github.com/`, which needs its dot to differ from an owner.
   String.raw`[\w-]+\.[\w.-]+(?::\d+)?/`,
   // A git remote such as `git@host:`.
-  // Nothing may follow its name, or `git@host:22/owner/repo` would read a port as the owner.
+  // No longer path may follow, or `git@host:22/owner/repo` would read a port as the owner.
   String.raw`[\w.-]+@[\w.-]+:(?=[^/]+/[^/]+$)`,
 ].join("|");
 
@@ -80,7 +80,8 @@ const REPOSITORY = new RegExp(
  * after the address, so an input that fits none is an error and never a nearby repository.
  * A host without a dot needs a scheme, because `host/owner/repo` reads as `owner/repo/path`.
  *
- * @throws If the input fits no form, or its name is not one GitHub allows.
+ * @throws If the input fits no form.
+ * The message leaves the input out, because a URL can hold a password.
  */
 export function parseGithubRepo(repo: string): GitHubRepositoryName {
   const match = REPOSITORY.exec(repo.trim());
@@ -88,7 +89,9 @@ export function parseGithubRepo(repo: string): GitHubRepositoryName {
   const name = match?.[2].replace(/\.git$/, "");
   // GitHub reserves `.` and `..`, and allows no name that itself ends in `.git`.
   if (!match || !name || /^\.\.?$|\.git$/.test(name)) {
-    throw new Error(`failed to parse github repository ${repo}`);
+    throw new Error(
+      "failed to parse github repository: expected owner/repo, a URL or a git remote",
+    );
   }
   return { owner: match[1], repo: name };
 }

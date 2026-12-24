@@ -86,9 +86,12 @@ describe("github", () => {
     "github.example.com:8443/some-user",
     "localhost:8080/some-user/some-repo",
     "ssh://git@github.com:some-user/some-repo/tree/main",
-  ])("rejects %j", (input) => {
+    // An address in the query is not the one the URL names.
+    "https://github.com?from=some-user@example.com/some-user/some-repo",
+    "https://some-user:secret@github.com/some-user/some-repo@v1",
+  ])("rejects %j without repeating it", (input) => {
     expect(() => parseGithubRepo(input)).toThrow(
-      "failed to parse github repository",
+      /^failed to parse github repository: expected owner\/repo, a URL or a git remote$/,
     );
   });
 
