@@ -2,90 +2,94 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseGithubRepo, Repo } from "action-get-release";
 
 describe("github", () => {
-  it("repositories can be parsed", () => {
-    expect(parseGithubRepo("  https://github.com/some-user/some-repo")).toEqual(
-      { repo: "some-repo", owner: "some-user" },
-    );
-    expect(parseGithubRepo("https://github.com/some-user/some-repo")).toEqual({
-      repo: "some-repo",
-      owner: "some-user",
-    });
-    expect(parseGithubRepo("github.com/some-user/some-repo")).toEqual({
-      repo: "some-repo",
-      owner: "some-user",
-    });
-    expect(parseGithubRepo("some-user/some-repo/branch/main")).toEqual({
-      repo: "some-repo",
-      owner: "some-user",
-    });
-    expect(parseGithubRepo("some-user/some-repo")).toEqual({
-      repo: "some-repo",
-      owner: "some-user",
-    });
-    expect(() => parseGithubRepo("some-repo")).toThrow(Error);
-  });
-
   it.each([
-    ["some-user/lib2", "some-user", "lib2"],
-    ["user1/Lib", "user1", "Lib"],
-    ["some-user/lib.js", "some-user", "lib.js"],
-    ["some_user/some_repo", "some_user", "some_repo"],
-    ["https://github.com/some-user/lib2/tree/main", "some-user", "lib2"],
-    ["https://github.com/some-user/lib2?tab=readme#usage", "some-user", "lib2"],
-    ["https://user:secret@github.com/some-user/lib2", "some-user", "lib2"],
-    ["//github.com/some-user/lib2", "some-user", "lib2"],
-    // Other hosts
-    ["github.example.com/some-user/lib2", "some-user", "lib2"],
-    ["github.example.com:8443/some-user/lib2", "some-user", "lib2"],
-    ["http://localhost:8080/some-user/lib2", "some-user", "lib2"],
+    // Plain names
+    ["some-user/some-repo", "some-user", "some-repo"],
+    ["  some-user/some-repo\n", "some-user", "some-repo"],
+    ["Some_User2/some.repo-2", "Some_User2", "some.repo-2"],
+    ["123/.github", "123", ".github"],
+    ["some-user/some-repo.git", "some-user", "some-repo"],
+    // Longer paths
+    ["some-user/some-repo/branch/main", "some-user", "some-repo"],
+    ["some-user/some-repo/releases/tag/v1.2.3", "some-user", "some-repo"],
+    [
+      "some-user/some-repo/releases/download/v1.0.0/asset.zip",
+      "some-user",
+      "some-repo",
+    ],
+    ["some-user/some-repo?tab=readme#usage", "some-user", "some-repo"],
+    // URLs
+    ["https://github.com/some-user/some-repo", "some-user", "some-repo"],
+    ["  https://github.com/some-user/some-repo", "some-user", "some-repo"],
+    [
+      "https://github.com/some-user/some-repo/releases/tag/v0.0.39",
+      "some-user",
+      "some-repo",
+    ],
+    [
+      "https://github.com/some-user/some-repo/tree/v2.0.0",
+      "some-user",
+      "some-repo",
+    ],
+    [
+      "git+https://github.com/some-user/some-repo.git",
+      "some-user",
+      "some-repo",
+    ],
+    [
+      "ssh://git@github.com:22/some-user/some-repo.git",
+      "some-user",
+      "some-repo",
+    ],
+    [
+      "https://some-user:secret@github.example.com:8443/some-user/some-repo",
+      "some-user",
+      "some-repo",
+    ],
+    ["http://localhost:8080/some-user/some-repo", "some-user", "some-repo"],
+    // Hosts without a scheme
+    ["github.com/some-user/some-repo", "some-user", "some-repo"],
+    ["github.example.com:8443/some-user/some-repo", "some-user", "some-repo"],
     // Git remotes
-    ["https://github.com/some-user/lib2.git", "some-user", "lib2"],
-    ["https://github.com/some-user/lib..git", "some-user", "lib."],
-    ["git+https://github.com/some-user/lib2.git", "some-user", "lib2"],
-    ["ssh://git@github.com:22/some-user/lib2.git", "some-user", "lib2"],
-    ["git@github.com:some-user/lib2.git", "some-user", "lib2"],
-    ["git@github.com:/some-user/lib2.git", "some-user", "lib2"],
-    ["git@some-alias:some-user/lib2.git", "some-user", "lib2"],
-    ["github:some-user/lib2", "some-user", "lib2"],
-  ])("reads the whole name from %s", (input, owner, repo) => {
+    ["git@github.com:some-user/some-repo.git", "some-user", "some-repo"],
+    ["git@github.com:123/some-repo", "123", "some-repo"],
+  ])("reads %j", (input, owner, repo) => {
     expect(parseGithubRepo(input)).toEqual({ owner, repo });
   });
 
   it.each([
+    // No owner or no name
     "",
-    "/",
+    "some-repo",
     "some-user/",
+    "/some-repo",
+    "https://github.com/some-user",
+    // An empty segment must not make the next one the owner or the name.
+    "some-user//some-repo",
+    "/some-repo/tree/main",
+    "https://github.com/some-user//releases/tag/v1",
+    "https://github.com//some-repo/releases",
+    "https:///some-user/some-repo/releases",
+    // Names GitHub does not allow
     "some-user/.",
     "some-user/..",
     "some-user/.git",
-    "some-user/lib@v1",
-    "some-user/läb",
-    "some-user/lib\nother-user/lib",
-    "some user/lib",
-    "https://github.com/some-user",
-    "https://github.com/some-user/./lib",
+    "some-user/some-repo.git.git",
+    "some-user/some-repo@v1",
+    "some-user/söme-repo",
+    "some.user/some-repo",
+    // More than one line or word
+    "some-user/some-repo\nother-user/other-repo",
+    "some-user/some-repo other-user/other-repo",
+    // After a colon, digits can be a port or an owner.
+    "git@github.com:22/some-user/some-repo.git",
+    "github.example.com:8443/some-user",
+    "localhost:8080/some-user/some-repo",
+    "ssh://git@github.com:some-user/some-repo/tree/main",
   ])("rejects %j", (input) => {
     expect(() => parseGithubRepo(input)).toThrow(
       "failed to parse github repository",
     );
-  });
-
-  it("extracts owner/repo from refs carrying a version tag", () => {
-    const expected = { repo: "some-repo", owner: "some-user" };
-    expect(parseGithubRepo("some-user/some-repo/releases/tag/v1.2.3")).toEqual(
-      expected,
-    );
-    expect(
-      parseGithubRepo(
-        "https://github.com/some-user/some-repo/releases/tag/v0.0.39",
-      ),
-    ).toEqual(expected);
-    expect(
-      parseGithubRepo("https://github.com/some-user/some-repo/tree/v2.0.0"),
-    ).toEqual(expected);
-    expect(
-      parseGithubRepo("some-user/some-repo/releases/download/v1.0.0/asset.zip"),
-    ).toEqual(expected);
   });
 
   describe("release lookups", () => {

@@ -52,29 +52,45 @@ export interface GitHubRepositoryName {
 }
 
 /**
- * The host of a URL, of a git remote such as `git@github.com:owner/repo`, or on its own.
+ * The addresses that may precede `owner/repo`.
  *
- * Owner names contain neither dots nor colons, and digits after a colon are a port.
+ * The first segment of each holds a `:`, a `.` or an `@`, which no owner name does, so an address
+ * is never read as an owner.
+ * The host is only skipped, because the API URL is configured separately.
  */
-const HOST = /^(?:[\w+.-]+:\/\/[^/]*|[^/:]*:(?!\d+\/)|[^/]*[.:][^/]*)/;
+const ADDRESS = [
+  // A URL such as `https://host/`, also with a user, a password and a numeric port.
+  String.raw`[\w+.-]+://(?:[^\s/@]+@)?[\w.-]+(?::\d+)?/`,
+  // A host without a scheme such as `github.com/`, which needs its dot to differ from an owner.
+  String.raw`[\w-]+\.[\w.-]+(?::\d+)?/`,
+  // A git remote such as `git@host:`.
+  // Nothing may follow its name, or `git@host:22/owner/repo` would read a port as the owner.
+  String.raw`[\w.-]+@[\w.-]+:(?=[^/]+/[^/]+$)`,
+].join("|");
+
+/** An optional address, then an owner and a name that each fill a path segment, then any path. */
+const REPOSITORY = new RegExp(
+  String.raw`^(?:${ADDRESS})?([\w-]+)/([\w.-]+)(?:[/?#]\S*)?$`,
+);
 
 /**
  * Reads `owner/repo` from a plain name, a URL or a git remote, ignoring any longer path.
  *
- * Each name is read whole or not at all, because a shortened one can be another repository.
+ * The whole input has to fit one form, in which the owner and the name are the two segments right
+ * after the address, so an input that fits none is an error and never a nearby repository.
+ * A host without a dot needs a scheme, because `host/owner/repo` reads as `owner/repo/path`.
+ *
+ * @throws If the input fits no form, or its name is not one GitHub allows.
  */
 export function parseGithubRepo(repo: string): GitHubRepositoryName {
-  const [path] = repo
-    .trim()
-    .replace(/^\/+/, "")
-    .replace(HOST, "")
-    .split(/[?#]/);
-  const [owner = "", name = ""] = path.split("/").filter(Boolean);
-  const repository = name.replace(/\.git$/, "");
-  if (!/^[\w-]+$/.test(owner) || !/^(?!\.\.?$)[\w.-]+$/.test(repository)) {
+  const match = REPOSITORY.exec(repo.trim());
+  // A clone URL ends in `.git`, which is never part of the name.
+  const name = match?.[2].replace(/\.git$/, "");
+  // GitHub reserves `.` and `..`, and allows no name that itself ends in `.git`.
+  if (!match || !name || /^\.\.?$|\.git$/.test(name)) {
     throw new Error(`failed to parse github repository ${repo}`);
   }
-  return { owner, repo: repository };
+  return { owner: match[1], repo: name };
 }
 
 export class Asset {
