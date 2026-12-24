@@ -9,7 +9,7 @@ import { errorMessage } from "./utils.js";
 async function download(release: Release, asset: string) {
   let downloaded: string;
   try {
-    downloaded = await release.downloadAsset(asset, { cache: false });
+    downloaded = await release.downloadAsset(asset);
   } catch (err: unknown) {
     throw new Error(`failed to download asset ${asset}: ${errorMessage(err)}`, {
       cause: err,
