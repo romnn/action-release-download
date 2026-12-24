@@ -37,6 +37,18 @@ jobs:
       - run: task test
       - run: task build
 
+      # The workspace imports the TypeScript source, which Node cannot do with an installed package.
+      - name: Install and import the npm package
+        shell: bash
+        working-directory: action-get-release
+        run: |
+          # In the checkout, Node would also find dependencies that the package does not declare.
+          dir="$RUNNER_TEMP/package"
+          pnpm pack --out "$dir/package.tgz"
+          npm install --prefix "$dir" "$dir/package.tgz"
+          echo 'import "action-get-release"; import "action-get-release/platform";' > "$dir/import.mjs"
+          node "$dir/import.mjs"
+
       - name: Test cargo feature combinations
         uses: ./
         with:
