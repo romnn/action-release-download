@@ -42,10 +42,12 @@ jobs:
         shell: bash
         working-directory: action-get-release
         run: |
-          pnpm pack --pack-destination packed
-          npm install --prefix packed ./packed/*.tgz
-          cd packed
-          node --input-type=module -e 'import "action-get-release"; import "action-get-release/platform"'
+          # In the checkout, Node would also find dependencies that the package does not declare.
+          dir="$RUNNER_TEMP/package"
+          pnpm pack --out "$dir/package.tgz"
+          npm install --prefix "$dir" "$dir/package.tgz"
+          echo 'import "action-get-release"; import "action-get-release/platform";' > "$dir/import.mjs"
+          node "$dir/import.mjs"
 
       - name: Test cargo feature combinations
         uses: ./
