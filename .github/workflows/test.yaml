@@ -2,10 +2,15 @@
 name: test
 
 on:
-  push: {}
+  push:
+    branches: [main]
   workflow_call: {}
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 env:
   MISE_GITHUB_TOKEN: ${{ github.token }}
