@@ -253,19 +253,20 @@ describe("github", () => {
       expect(await fs.readFile(file, "utf8")).toBe(contents);
 
       const [, ...downloads] = requests;
-      const api = "/api/v3/repos/some-user/some-repo/releases/assets/7";
       expect(downloads.map(({ url }) => url)).toEqual([
-        api,
+        "/api/v3/repos/some-user/some-repo/releases/assets/7",
         "/storage",
-        api,
+        "/api/v3/repos/some-user/some-repo/releases/assets/7",
         "/storage",
       ]);
-      for (const { url, headers } of downloads) {
+      const [asset, stored, assetAgain, storedAgain] = downloads;
+      for (const { headers } of [asset, assetAgain]) {
         expect(headers.accept).toBe("application/octet-stream");
-        // The host that stores the asset gets no token.
-        expect(headers.authorization).toBe(
-          url === api ? authorization : undefined,
-        );
+        expect(headers.authorization).toBe(authorization);
+      }
+      // The host that stores the asset gets no token.
+      for (const { headers } of [stored, storedAgain]) {
+        expect(headers.authorization).toBeUndefined();
       }
     });
 
