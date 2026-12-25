@@ -3,15 +3,17 @@ import * as http from "node:http";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import * as undici from "undici";
 import { parseGithubRepo, Repo } from "action-get-release";
-
-// Lookups are answered by the network, unless a test replaces an answer.
-vi.mock("undici", async (importOriginal) => {
-  const original = await importOriginal<typeof undici>();
-  return { ...original, fetch: vi.fn(original.fetch) };
-});
 
 describe("github", () => {
   it.each([
@@ -108,71 +110,97 @@ describe("github", () => {
   });
 
   describe("release lookups", () => {
-    afterEach(() => {
-      vi.useRealTimers();
-      vi.mocked(undici.fetch).mockReset();
+    let server: http.Server;
+    let attempts: number;
+
+    // Starts a server that answers one attempt after the other with the given statuses, and
+    // returns its URL.
+    // The status 0 stands for a connection that is closed without a response.
+    const serve = async (...statuses: number[]) => {
+      attempts = 0;
+      server = http.createServer((request, response) => {
+        const status = statuses[attempts++];
+        if (status === 0) {
+          request.socket.destroy();
+          return;
+        }
+        response.writeHead(status, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify(
+            status === 200 ? { tag_name: "v1.0.0" } : { message: "the reason" },
+          ),
+        );
+      });
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+      const { port } = server.address() as net.AddressInfo;
+      return `http://127.0.0.1:${port}`;
+    };
+
+    afterEach(async () => {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
     });
 
-    const release = {
-      id: 1,
-      tag_name: "v1.0.0",
-      published_at: null,
-      assets: [],
-    };
-    const answer = (status: number, body: unknown) =>
-      new undici.Response(JSON.stringify(body), {
-        status,
-        headers: { "content-type": "application/json" },
+    // This test and the next take 3 s each, because the retries wait 1 s and then 2 s.
+    it("retry after no response or a server error", async () => {
+      const repo = new Repo({
+        repo: "some-user/some-repo",
+        githubApiBaseUrl: await serve(0, 502, 200),
       });
 
-    it("retries a lookup that got no response or a server error", async () => {
-      vi.useFakeTimers();
-      const fetch = vi
-        .mocked(undici.fetch)
-        .mockRejectedValueOnce(new TypeError("fetch failed"))
-        .mockResolvedValueOnce(answer(502, { message: "Bad Gateway" }))
-        .mockResolvedValueOnce(answer(200, release));
-
-      const lookup = new Repo({
-        repo: "some-user/some-repo",
-        token: "t",
-      }).getLatestRelease();
-      await vi.runAllTimersAsync();
-
-      expect((await lookup).tag()).toBe("v1.0.0");
-      expect(fetch).toHaveBeenCalledTimes(3);
+      expect((await repo.getLatestRelease()).tag()).toBe("v1.0.0");
+      expect(attempts).toBe(3);
     });
 
-    it("fails at once for a release that does not exist or a rate limit", async () => {
-      for (const status of [404, 429]) {
-        const fetch = vi
-          .mocked(undici.fetch)
-          .mockReset()
-          .mockResolvedValue(answer(status, { message: "no" }));
+    it("give up after three attempts", async () => {
+      const repo = new Repo({
+        repo: "some-user/some-repo",
+        // A fourth attempt would succeed.
+        githubApiBaseUrl: await serve(0, 0, 0, 200),
+      });
 
-        const repo = new Repo({ repo: "some-user/some-repo", token: "t" });
-        await expect(repo.getReleaseByTag("v1.0.0")).rejects.toMatchObject({
-          status,
-        });
-        expect(fetch).toHaveBeenCalledTimes(1);
-      }
+      // Octokit reports a request without a response with the status 500.
+      await expect(repo.getLatestRelease()).rejects.toMatchObject({
+        status: 500,
+      });
+      expect(attempts).toBe(3);
     });
 
-    it("gives up after three attempts", async () => {
-      vi.useFakeTimers();
-      const fetch = vi
-        .mocked(undici.fetch)
-        .mockRejectedValue(new TypeError("fetch failed"));
-
-      const lookup = new Repo({
+    it.each([
+      [404, "a release that does not exist"],
+      [429, "a rate limit"],
+    ])("fail at once with the status %i of %s", async (status) => {
+      const repo = new Repo({
         repo: "some-user/some-repo",
-        token: "t",
-      }).getLatestRelease();
-      const failed = expect(lookup).rejects.toMatchObject({ status: 500 });
-      await vi.runAllTimersAsync();
+        githubApiBaseUrl: await serve(status, 200),
+      });
 
-      await failed;
-      expect(fetch).toHaveBeenCalledTimes(3);
+      // The error carries the status and the reason that the server gave.
+      const lookup = repo.getReleaseByTag("v1.0.0");
+      await expect(lookup).rejects.toMatchObject({ status });
+      await expect(lookup).rejects.toThrow("the reason");
+      expect(attempts).toBe(1);
+    });
+
+    it("never use the global dispatcher, which belongs to the importing program", async () => {
+      const githubApiBaseUrl = await serve(200);
+
+      // A dispatcher of the program may implement no more than `dispatch`.
+      const dispatch = vi.fn();
+      const global = undici.getGlobalDispatcher();
+      onTestFinished(() => undici.setGlobalDispatcher(global));
+      undici.setGlobalDispatcher({ dispatch } as unknown as undici.Dispatcher);
+
+      // The library is loaded anew, because the program may set its dispatcher before the import.
+      vi.resetModules();
+      const library = await import("action-get-release");
+      const repo = new library.Repo({
+        repo: "some-user/some-repo",
+        githubApiBaseUrl,
+      });
+
+      expect((await repo.getLatestRelease()).tag()).toBe("v1.0.0");
+      expect(dispatch).not.toHaveBeenCalled();
     });
   });
 
@@ -351,28 +379,42 @@ describe("github", () => {
 
     it("use the same proxy as the lookup, for each host", async () => {
       const { port } = server.address() as net.AddressInfo;
-      const hosts: (string | undefined)[] = [];
+      const proxied: unknown[] = [];
       server.on("connect", (request, client) => {
-        hosts.push(request.url);
+        proxied.push([request.url, request.headers["proxy-authorization"]]);
         const target = net.connect(port, "127.0.0.1", () => {
           client.write("HTTP/1.1 200 Connection established\r\n\r\n");
           target.pipe(client).pipe(target);
         });
       });
-      vi.stubEnv("http_proxy", `http://127.0.0.1:${port}`);
+      // Both clients have to decode the password of the proxy alike.
+      vi.stubEnv(
+        "http_proxy",
+        `http://some-user:some%20secret@127.0.0.1:${port}`,
+      );
       vi.stubEnv("no_proxy", "");
       vi.stubEnv("NO_PROXY", "");
+      const throughProxy = [
+        "api.example.invalid:80",
+        `Basic ${btoa("some-user:some secret")}`,
+      ];
 
       // Only the proxy can reach this host, and the local one it redirects to needs none.
       const release = await new Repo({
         repo: "some-user/some-repo",
+        token: "some-token",
         githubApiBaseUrl: "http://api.example.invalid/moved/api/v3",
       }).getLatestRelease();
-      expect(hosts).toEqual(["api.example.invalid:80"]);
+      expect(proxied).toEqual([throughProxy]);
+
+      // The host that the lookup is redirected to gets no token.
+      const [moved, redirected] = requests;
+      expect(moved.headers.authorization).toBe("token some-token");
+      expect(redirected.headers.authorization).toBeUndefined();
 
       // The storage fails once, so the download is tried twice.
       await release.downloadAsset("some.json", { dest });
-      expect(hosts).toEqual(Array(3).fill("api.example.invalid:80"));
+      expect(proxied).toEqual([throughProxy, throughProxy, throughProxy]);
     });
   });
 });

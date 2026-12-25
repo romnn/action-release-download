@@ -27,37 +27,8 @@ jobs:
         os: [ubuntu-24.04, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v5
-        with:
-          install: false
-          cache: true
-          env: false
-      - run: mise install task node pnpm
-      - run: task install
-      - run: task test
-      - run: task build
-
-      # Workflows run the committed bundle, so it has to be the one that the source gives.
-      - name: Check that the committed bundle is up to date
-        if: runner.os == 'Linux'
-        run: |
-          # Makes the comparison see new files as well.
-          git add --intent-to-add action/dist
-          git diff --exit-code --stat action/dist
-
-      # The workspace imports the TypeScript source, which Node cannot do with an installed package.
-      - name: Install and import the npm package
-        shell: bash
-        working-directory: action-get-release
-        run: |
-          # In the checkout, Node would also find dependencies that the package does not declare.
-          dir="$RUNNER_TEMP/package"
-          pnpm pack --out "$dir/package.tgz"
-          npm install --prefix "$dir" "$dir/package.tgz"
-          echo 'import "action-get-release"; import "action-get-release/platform";' > "$dir/import.mjs"
-          node "$dir/import.mjs"
-
-      - name: Test cargo feature combinations
+      # Before the build, because workflows run the committed bundle.
+      - name: Test the action with cargo feature combinations
         uses: ./
         with:
           version: "v0.0.39"
@@ -81,6 +52,35 @@ jobs:
       - name: Find the downloaded tools on PATH
         shell: bash
         run: command -v cargo-fc && command -v cargo-feature-combinations
+
+      - uses: jdx/mise-action@v5
+        with:
+          install: false
+          cache: true
+          env: false
+      - run: mise install task node pnpm
+      - run: task install
+      - run: task test
+      - run: task build
+
+      - name: Check that the committed bundle is up to date
+        if: runner.os == 'Linux'
+        run: |
+          # Makes the comparison see new files as well.
+          git add --intent-to-add action/dist
+          git diff --exit-code --stat action/dist
+
+      # The workspace imports the TypeScript source, which Node cannot do with an installed package.
+      - name: Install and import the npm package
+        shell: bash
+        working-directory: action-get-release
+        run: |
+          # In the checkout, Node would also find dependencies that the package does not declare.
+          dir="$RUNNER_TEMP/package"
+          pnpm pack --out "$dir/package.tgz"
+          npm install --prefix "$dir" "$dir/package.tgz"
+          echo 'import "action-get-release"; import "action-get-release/platform";' > "$dir/import.mjs"
+          node "$dir/import.mjs"
 
       # - name: Test example
       #   run: |

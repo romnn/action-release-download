@@ -5,7 +5,7 @@ import { Octokit } from "@octokit/core";
 import { Endpoints } from "@octokit/types";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { fetch, getGlobalDispatcher, type RequestInit } from "undici";
+import { Agent, fetch, type RequestInit } from "undici";
 
 type GitHubRelease =
   Endpoints["GET /repos/{owner}/{repo}/releases/latest"]["response"];
@@ -20,20 +20,18 @@ const ACTION_REPO =
 const httpClient = new HttpClient();
 
 /**
- * Sends each request through the proxy that the environment names for its host.
+ * Sends each request of a lookup the way a download reaches the same host.
  *
  * `fetch` alone ignores the proxy variables.
- * The client that tool-cache downloads with chooses the proxy, so lookups and downloads agree, also
- * after a redirect to another host.
+ * The client that tool-cache downloads with names the proxy of each host, so lookups and downloads
+ * agree, also after a redirect to another host.
+ * A host without a proxy is reached through an agent of this module, because the global dispatcher
+ * belongs to the importing program, and no download goes through it.
  */
-const dispatcher = getGlobalDispatcher().compose(
-  (dispatch) => (options, handler) => {
-    const proxy = httpClient.getAgentDispatcher(String(options.origin));
-    return proxy
-      ? proxy.dispatch(options, handler)
-      : dispatch(options, handler);
-  },
-);
+const dispatcher = new Agent().compose((direct) => (options, handler) => {
+  const proxy = httpClient.getAgentDispatcher(String(options.origin));
+  return proxy ? proxy.dispatch(options, handler) : direct(options, handler);
+});
 
 /** How many times a release lookup is attempted before its failure is final. */
 const RELEASE_LOOKUP_ATTEMPTS = 3;
