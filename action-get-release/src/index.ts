@@ -1,9 +1,11 @@
 import * as core from "@actions/core";
+import { HttpClient } from "@actions/http-client";
 import * as tc from "@actions/tool-cache";
 import { Octokit } from "@octokit/core";
 import { Endpoints } from "@octokit/types";
 import * as fs from "fs/promises";
 import * as path from "path";
+import { fetch, type RequestInit } from "undici";
 
 type GitHubRelease =
   Endpoints["GET /repos/{owner}/{repo}/releases/latest"]["response"];
@@ -14,6 +16,19 @@ type GitHubReleaseAsset =
 const ACTION_REPO =
   process.env.GITHUB_ACTION_REPOSITORY_OVERRIDE ??
   process.env.GITHUB_ACTION_REPOSITORY;
+
+const httpClient = new HttpClient();
+
+/**
+ * Sends a request through the proxy that the environment names for its URL.
+ *
+ * `fetch` alone ignores the proxy variables.
+ * The client that tool-cache downloads with chooses the proxy, so lookups and downloads agree.
+ */
+function fetchThroughProxy(url: string, options: RequestInit) {
+  const dispatcher = httpClient.getAgentDispatcher(url);
+  return fetch(url, { ...options, dispatcher });
+}
 
 /** How many times a release lookup is attempted before its failure is final. */
 const RELEASE_LOOKUP_ATTEMPTS = 3;
@@ -183,12 +198,9 @@ export class Release {
     if (file.endsWith(".zip")) {
       return { file, unpacked: await tc.extractZip(file, unpacked) };
     }
-    if (file.endsWith(".pkg")) {
-      return { file, unpacked: await tc.extractXar(file, unpacked) };
-    }
     // The flag `x` alone lets tar detect the format, and the tar of macOS and Windows also reads
     // `.7z`.
-    if (/\.(tar|tar\.(bz2|xz|zst)|tbz2|txz|tzst|gz|tgz|7z)$/.test(file)) {
+    if (/\.(tar|tar\.(gz|bz2|xz|zst)|tgz|tbz2|txz|tzst|7z)$/.test(file)) {
       return { file, unpacked: await tc.extractTar(file, unpacked, "x") };
     }
     return { file };
@@ -200,11 +212,14 @@ export class Release {
   ): Promise<Download> {
     core.info(`downloading asset ${name}`);
 
-    const asset = this.assets().find((asset) => asset.name() === name);
+    const assets = this.assets();
+    const asset = assets.find((asset) => asset.name() === name);
     if (!asset) {
       const releaseName = `${this.repo.fullName()}/${this.tag()}`;
       core.error(`release ${releaseName} has no asset ${name}`);
-      core.error(`available assets: ${JSON.stringify(this.assets())}`);
+      core.error(
+        `available assets: ${assets.map((asset) => asset.name()).join(", ")}`,
+      );
       throw new Error(`release ${releaseName} has no asset ${name}`);
     }
     return await this.download(asset, options);
@@ -243,7 +258,11 @@ export class Repo {
     if (!token || token === "") {
       token = process.env.GITHUB_TOKEN;
     }
-    this.api = new Octokit({ auth: token, baseUrl: githubApiBaseUrl });
+    this.api = new Octokit({
+      auth: token,
+      baseUrl: githubApiBaseUrl,
+      request: { fetch: fetchThroughProxy },
+    });
   }
 
   /**

@@ -24,8 +24,8 @@ inputs:
     default: "${{ github.token }}"
     required: false
   github-api-url:
-    description: "URL of the GitHub API that is asked for the release and receives the token. Only needed for GitHub Enterprise, such as https://github.example.com/api/v3"
-    default: "https://api.github.com"
+    description: "URL of the GitHub API that is asked for the release and receives the token. By default the instance that runs the workflow. For another one, such as https://api.github.com, also set `token`"
+    default: "${{ github.api_url }}"
     required: false
 outputs:
   tag_name:

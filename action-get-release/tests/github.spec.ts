@@ -1,10 +1,14 @@
 import * as fs from "node:fs/promises";
 import * as http from "node:http";
-import type { AddressInfo } from "node:net";
+import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as undici from "undici";
 import { parseGithubRepo, Repo } from "action-get-release";
+
+// Lookups are answered by the network, unless a test replaces an answer.
+vi.mock("undici", { spy: true });
 
 describe("github", () => {
   it.each([
@@ -103,7 +107,7 @@ describe("github", () => {
   describe("release lookups", () => {
     afterEach(() => {
       vi.useRealTimers();
-      vi.unstubAllGlobals();
+      vi.mocked(undici.fetch).mockReset();
     });
 
     const release = {
@@ -116,16 +120,15 @@ describe("github", () => {
       new Response(JSON.stringify(body), {
         status,
         headers: { "content-type": "application/json" },
-      });
+      }) as unknown as undici.Response;
 
     it("retries a lookup that got no response or a server error", async () => {
       vi.useFakeTimers();
       const fetch = vi
-        .fn()
+        .mocked(undici.fetch)
         .mockRejectedValueOnce(new TypeError("fetch failed"))
         .mockResolvedValueOnce(answer(502, { message: "Bad Gateway" }))
         .mockResolvedValueOnce(answer(200, release));
-      vi.stubGlobal("fetch", fetch);
 
       const lookup = new Repo({
         repo: "some-user/some-repo",
@@ -140,9 +143,9 @@ describe("github", () => {
     it("fails at once for a release that does not exist or a rate limit", async () => {
       for (const status of [404, 429]) {
         const fetch = vi
-          .fn()
+          .mocked(undici.fetch)
+          .mockReset()
           .mockResolvedValue(answer(status, { message: "no" }));
-        vi.stubGlobal("fetch", fetch);
 
         const repo = new Repo({ repo: "some-user/some-repo", token: "t" });
         await expect(repo.getReleaseByTag("v1.0.0")).rejects.toMatchObject({
@@ -154,8 +157,9 @@ describe("github", () => {
 
     it("gives up after three attempts", async () => {
       vi.useFakeTimers();
-      const fetch = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
-      vi.stubGlobal("fetch", fetch);
+      const fetch = vi
+        .mocked(undici.fetch)
+        .mockRejectedValue(new TypeError("fetch failed"));
 
       const lookup = new Repo({
         repo: "some-user/some-repo",
@@ -188,7 +192,7 @@ describe("github", () => {
       requests = [];
       let storageFails = true;
       server = http.createServer((request, response) => {
-        const { port } = server.address() as AddressInfo;
+        const { port } = server.address() as net.AddressInfo;
         requests.push(request);
         switch (request.url) {
           case "/api/v3/repos/some-user/some-repo/releases/latest":
@@ -233,7 +237,7 @@ describe("github", () => {
     });
 
     const latestRelease = (token?: string) => {
-      const { port } = server.address() as AddressInfo;
+      const { port } = server.address() as net.AddressInfo;
       return new Repo({
         repo: "some-user/some-repo",
         token,
@@ -311,15 +315,20 @@ describe("github", () => {
       expect(packed.unpacked).toBeUndefined();
     });
 
-    it("are not unpacked if they are only compressed", async () => {
-      asset.name = "some.json.xz";
-      const release = await latestRelease();
+    // An installer is not an archive of a tool, although `xar` can open it.
+    it.each(["some.json.xz", "tool-linux-x64.gz", "tool.pkg"])(
+      "are not unpacked if they are no archives, like %s",
+      async (name) => {
+        asset.name = name;
+        const release = await latestRelease();
 
-      const download = await release.downloadAsset("some.json.xz", { dest });
-      expect(download.unpacked).toBeUndefined();
-    });
+        const download = await release.downloadAsset(name, { dest });
+        expect(download.unpacked).toBeUndefined();
+        expect(await fs.readFile(download.file, "utf8")).toBe(asset.contents);
+      },
+    );
 
-    it("keep the token out of the log of available assets", async () => {
+    it("list only the names of the available assets", async () => {
       const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
       const release = await latestRelease("some-token");
 
@@ -327,9 +336,33 @@ describe("github", () => {
         "has no asset other.json",
       );
 
-      const logged = stdout.mock.calls.join();
-      expect(logged).toContain("some.json");
-      expect(logged).not.toContain("some-token");
+      const logged = stdout.mock.calls.map(([line]) => String(line));
+      expect(logged).toContain(`::error::available assets: some.json${os.EOL}`);
+    });
+
+    it("use the same proxy as the lookup", async () => {
+      const { port } = server.address() as net.AddressInfo;
+      const hosts: (string | undefined)[] = [];
+      server.on("connect", (request, client) => {
+        hosts.push(request.url);
+        const target = net.connect(port, "127.0.0.1", () => {
+          client.write("HTTP/1.1 200 Connection established\r\n\r\n");
+          target.pipe(client).pipe(target);
+        });
+      });
+      vi.stubEnv("http_proxy", `http://127.0.0.1:${port}`);
+      vi.stubEnv("no_proxy", "");
+
+      // Only the proxy can reach this host.
+      const release = await new Repo({
+        repo: "some-user/some-repo",
+        githubApiBaseUrl: "http://api.example.invalid/api/v3",
+      }).getLatestRelease();
+      expect(hosts).toEqual(["api.example.invalid:80"]);
+
+      await release.downloadAsset("some.json", { dest });
+      expect(new Set(hosts)).toEqual(new Set(["api.example.invalid:80"]));
+      expect(hosts.length).toBeGreaterThan(1);
     });
   });
 });
