@@ -59,6 +59,17 @@ function resolveAssets({
   return { matched: assets, pattern: assetPattern };
 }
 
+function expectedMatchingAssetCount(): number {
+  const input = core.getInput("expected-matching-asset-count");
+  // A blank count is usually an expression that evaluated to nothing.
+  if (!/^\d+$/.test(input)) {
+    throw new Error(
+      `the expected-matching-asset-count input is not a whole number: "${input}". Leave it out for 1`,
+    );
+  }
+  return Number(input);
+}
+
 async function run(): Promise<void> {
   const config = {
       repo: core.getInput("repo"),
@@ -66,9 +77,7 @@ async function run(): Promise<void> {
       token: core.getInput("token"),
       version: core.getInput("version"),
       githubApiUrl: core.getInput("github-api-url"),
-      expectedMatchingAssetCount: parseInt(
-        core.getInput("expected-matching-asset-count"),
-      ),
+      expectedMatchingAssetCount: expectedMatchingAssetCount(),
     } as const,
     repo = new Repo({
       repo: config.repo,

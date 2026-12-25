@@ -5,56 +5,43 @@ import type { Architecture, Platform } from "action-get-release/platform";
 import { minimatch } from "minimatch";
 import { ensureString } from "./utils.js";
 
-interface SwitchHelperContext {
-  _switch_value_?: unknown;
-  _switch_matched_?: boolean;
-  // Any other properties from your template context:
-  [key: string]: unknown;
+/** What the `case` and `default` blocks of one `switch` share. */
+interface SwitchState {
+  value: unknown;
+  matched: boolean;
 }
 
-// In your setup code
 Handlebars.registerHelper(
   "switch",
-  function (
-    this: SwitchHelperContext,
-    value: unknown,
-    options: HelperOptions,
-  ): string {
-    // Stash the switch value & reset matched flag
-    this._switch_value_ = value;
-    this._switch_matched_ = false;
-    // Render inner blocks (case/default)
-    const result = options.fn(this);
-    delete this._switch_value_;
-    delete this._switch_matched_;
-    return result;
+  function (this: unknown, value: unknown, options: HelperOptions): string {
+    // Blocks inside this one read the innermost `switch`, and the outer one keeps its own state.
+    // A copy instead of a frame, because a frame would add a level to `@../`.
+    const state: SwitchState = { value, matched: false };
+    const data = { ...(options.data as object), switch: state };
+    return options.fn(this, { data });
   },
 );
 
 Handlebars.registerHelper(
   "case",
   function (
-    this: SwitchHelperContext,
+    this: unknown,
     value: unknown,
     options: HelperOptions,
   ): string | undefined {
-    // If not already matched and this case matches, render it
-    if (!this._switch_matched_ && value === this._switch_value_) {
-      this._switch_matched_ = true;
+    const { switch: state } = options.data as { switch?: SwitchState };
+    if (state?.matched === false && value === state.value) {
+      state.matched = true;
       return options.fn(this);
     }
-    // Otherwise nothing
   },
 );
 
 Handlebars.registerHelper(
   "default",
-  function (
-    this: SwitchHelperContext,
-    options: HelperOptions,
-  ): string | undefined {
-    // Render only if no previous case matched
-    if (!this._switch_matched_) {
+  function (this: unknown, options: HelperOptions): string | undefined {
+    const { switch: state } = options.data as { switch?: SwitchState };
+    if (!state?.matched) {
       return options.fn(this);
     }
   },

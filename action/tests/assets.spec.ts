@@ -79,6 +79,46 @@ _
     ).toEqual("cargo-fc_12.3_linux_arm64.tar.gz");
   });
 
+  it.each([
+    ["darwin", "x64", "tool-macos"],
+    ["linux", "x64", "tool-linux-amd64"],
+    ["linux", "arm64", "tool-linux-arm64"],
+    ["win32", "x64", "tool-windows"],
+  ] as const)(
+    "can nest switch expressions for %s on %s",
+    (platform, arch, expected) => {
+      const template = `
+tool-
+{{~#switch platform~}}
+  {{~#case "darwin"~}}macos{{~/case~}}
+  {{~#case "linux"~}}linux-
+    {{~#switch arch~}}
+      {{~#case "x64"~}}amd64{{~/case~}}
+      {{~#default~}}{{~arch~}}{{~/default~}}
+    {{~/switch~}}
+  {{~/case~}}
+  {{~#default~}}windows{{~/default~}}
+{{~/switch~}}
+      `;
+      expect(templateAsset(template, { ...context, platform, arch })).toEqual(
+        expected,
+      );
+    },
+  );
+
+  it("can refer to an outer loop from inside a switch", () => {
+    const template = `
+{{~#each release~}}
+  {{~#each ../repo~}}
+    {{~#switch @key~}}{{~#case "name"~}}{{~@../key~}},{{~/case~}}{{~/switch~}}
+  {{~/each~}}
+{{~/each~}}
+    `;
+    expect(
+      templateAsset(template, { ...context, platform: "linux", arch: "x64" }),
+    ).toEqual("tag,id,");
+  });
+
   it("can be templated using switch expressions and wildcards", () => {
     const rawAssets = `
 - >-
