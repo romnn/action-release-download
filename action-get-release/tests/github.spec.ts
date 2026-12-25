@@ -141,8 +141,10 @@ describe("github", () => {
       await new Promise((resolve) => server.close(resolve));
     });
 
-    // This test and the next take 3 s each, because the retries wait 1 s and then 2 s.
-    it("retry after no response or a server error", async () => {
+    // The retries wait 1 s and then 2 s, which leaves a busy machine too little of the usual 5 s.
+    const retries = { timeout: 15_000 };
+
+    it("retry after no response or a server error", retries, async () => {
       const repo = new Repo({
         repo: "some-user/some-repo",
         githubApiBaseUrl: await serve(0, 502, 200),
@@ -152,7 +154,7 @@ describe("github", () => {
       expect(attempts).toBe(3);
     });
 
-    it("give up after three attempts", async () => {
+    it("give up after three attempts", retries, async () => {
       const repo = new Repo({
         repo: "some-user/some-repo",
         // A fourth attempt would succeed.
@@ -386,6 +388,9 @@ describe("github", () => {
           client.write("HTTP/1.1 200 Connection established\r\n\r\n");
           target.pipe(client).pipe(target);
         });
+        // Either side can reset its connection when the other one is done.
+        client.on("error", () => target.destroy());
+        target.on("error", () => client.destroy());
       });
       // Both clients have to decode the password of the proxy alike.
       vi.stubEnv(

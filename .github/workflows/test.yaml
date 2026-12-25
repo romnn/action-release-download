@@ -68,7 +68,7 @@ jobs:
         run: |
           # Makes the comparison see new files as well.
           git add --intent-to-add action/dist
-          git diff --exit-code --stat action/dist
+          git diff --exit-code --stat HEAD -- action/dist
 
       # The workspace imports the TypeScript source, which Node cannot do with an installed package.
       - name: Install and import the npm package

@@ -36,7 +36,6 @@ describe("main", () => {
     await new Promise((resolve) => server.close(resolve));
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
-    vi.unstubAllGlobals();
     vi.resetModules();
     // A failed action sets the exit code of the process, which here runs the tests.
     process.exitCode = undefined;
