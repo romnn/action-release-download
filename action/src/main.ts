@@ -59,12 +59,12 @@ function resolveAssets({
   return { matched: assets, pattern: assetPattern };
 }
 
-/** Reads a count, because `parseInt` turns a blank value into `NaN`, which passes every check. */
-function parseCount(name: string): number {
-  const input = core.getInput(name);
+function expectedMatchingAssetCount(): number {
+  const input = core.getInput("expected-matching-asset-count");
+  // A blank count is usually an expression that evaluated to nothing.
   if (!/^\d+$/.test(input)) {
     throw new Error(
-      `the ${name} input is not a whole number: "${input}". Leave it out for 1`,
+      `the expected-matching-asset-count input is not a whole number: "${input}". Leave it out for 1`,
     );
   }
   return Number(input);
@@ -77,7 +77,7 @@ async function run(): Promise<void> {
       token: core.getInput("token"),
       version: core.getInput("version"),
       githubApiUrl: core.getInput("github-api-url"),
-      expectedMatchingAssetCount: parseCount("expected-matching-asset-count"),
+      expectedMatchingAssetCount: expectedMatchingAssetCount(),
     } as const,
     repo = new Repo({
       repo: config.repo,

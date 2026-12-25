@@ -40,7 +40,10 @@ jobs:
       # Workflows run the committed bundle, so it has to be the one that the source gives.
       - name: Check that the committed bundle is up to date
         if: runner.os == 'Linux'
-        run: git diff --exit-code --stat action/dist
+        run: |
+          # Makes the comparison see new files as well.
+          git add --intent-to-add action/dist
+          git diff --exit-code --stat action/dist
 
       # The workspace imports the TypeScript source, which Node cannot do with an installed package.
       - name: Install and import the npm package

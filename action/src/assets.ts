@@ -15,10 +15,9 @@ Handlebars.registerHelper(
   "switch",
   function (this: unknown, value: unknown, options: HelperOptions): string {
     // Blocks inside this one read the innermost `switch`, and the outer one keeps its own state.
-    const data = Handlebars.createFrame(options.data) as {
-      switch: SwitchState;
-    };
-    data.switch = { value, matched: false };
+    // A copy instead of a frame, because a frame would add a level to `@../`.
+    const state: SwitchState = { value, matched: false };
+    const data = { ...(options.data as object), switch: state };
     return options.fn(this, { data });
   },
 );

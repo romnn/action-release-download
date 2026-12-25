@@ -8,7 +8,10 @@ import * as undici from "undici";
 import { parseGithubRepo, Repo } from "action-get-release";
 
 // Lookups are answered by the network, unless a test replaces an answer.
-vi.mock("undici", { spy: true });
+vi.mock("undici", async (importOriginal) => {
+  const original = await importOriginal<typeof undici>();
+  return { ...original, fetch: vi.fn(original.fetch) };
+});
 
 describe("github", () => {
   it.each([
@@ -117,10 +120,10 @@ describe("github", () => {
       assets: [],
     };
     const answer = (status: number, body: unknown) =>
-      new Response(JSON.stringify(body), {
+      new undici.Response(JSON.stringify(body), {
         status,
         headers: { "content-type": "application/json" },
-      }) as unknown as undici.Response;
+      });
 
     it("retries a lookup that got no response or a server error", async () => {
       vi.useFakeTimers();
@@ -220,7 +223,13 @@ describe("github", () => {
             storageFails = false;
             break;
           default:
-            response.writeHead(404).end();
+            // The API has moved from this path to another host.
+            if (request.url?.startsWith("/moved/")) {
+              const location = `http://localhost:${port}${request.url.slice("/moved".length)}`;
+              response.writeHead(302, { location }).end();
+            } else {
+              response.writeHead(404).end();
+            }
         }
       });
       await new Promise<void>((resolve) => server.listen(0, resolve));
@@ -291,7 +300,7 @@ describe("github", () => {
     // Both archives hold the file `tool` with the line "tool".
     it.each([
       [
-        "tool.tgz",
+        "tool.tar.gz",
         "H4sIAAAAAAACA+3RMQqDQBAF0Kk9hUdYY3Y9T/qAYDb3zySlvQHxPT58mGaK39f1GQcrqbX7r9O+U42pTrc6Z9r33pYyx1jiD96v/tjyZVxTz/2HAAAAAAAAAAAA4Gw+EcqReAAoAAA=",
       ],
       [
@@ -340,7 +349,7 @@ describe("github", () => {
       expect(logged).toContain(`::error::available assets: some.json${os.EOL}`);
     });
 
-    it("use the same proxy as the lookup", async () => {
+    it("use the same proxy as the lookup, for each host", async () => {
       const { port } = server.address() as net.AddressInfo;
       const hosts: (string | undefined)[] = [];
       server.on("connect", (request, client) => {
@@ -352,17 +361,18 @@ describe("github", () => {
       });
       vi.stubEnv("http_proxy", `http://127.0.0.1:${port}`);
       vi.stubEnv("no_proxy", "");
+      vi.stubEnv("NO_PROXY", "");
 
-      // Only the proxy can reach this host.
+      // Only the proxy can reach this host, and the local one it redirects to needs none.
       const release = await new Repo({
         repo: "some-user/some-repo",
-        githubApiBaseUrl: "http://api.example.invalid/api/v3",
+        githubApiBaseUrl: "http://api.example.invalid/moved/api/v3",
       }).getLatestRelease();
       expect(hosts).toEqual(["api.example.invalid:80"]);
 
+      // The storage fails once, so the download is tried twice.
       await release.downloadAsset("some.json", { dest });
-      expect(new Set(hosts)).toEqual(new Set(["api.example.invalid:80"]));
-      expect(hosts.length).toBeGreaterThan(1);
+      expect(hosts).toEqual(Array(3).fill("api.example.invalid:80"));
     });
   });
 });

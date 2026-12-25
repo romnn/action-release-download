@@ -106,6 +106,19 @@ tool-
     },
   );
 
+  it("can refer to an outer loop from inside a switch", () => {
+    const template = `
+{{~#each release~}}
+  {{~#each ../repo~}}
+    {{~#switch @key~}}{{~#case "name"~}}{{~@../key~}},{{~/case~}}{{~/switch~}}
+  {{~/each~}}
+{{~/each~}}
+    `;
+    expect(
+      templateAsset(template, { ...context, platform: "linux", arch: "x64" }),
+    ).toEqual("tag,id,");
+  });
+
   it("can be templated using switch expressions and wildcards", () => {
     const rawAssets = `
 - >-
